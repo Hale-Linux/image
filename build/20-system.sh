@@ -1,0 +1,37 @@
+#!/bin/bash
+# Put Hale's own files over the packages and decide what runs.
+set -euo pipefail
+
+ctx=$(dirname "$(dirname "$(realpath "$0")")")
+cp -a --no-preserve=ownership "$ctx/rootfs/." /
+ln -sfn ../usr/lib/os-release /etc/os-release
+echo "Hale release 0.1" > /usr/lib/system-release
+ln -sfn hale-release /etc/system-release 2>/dev/null || true
+printf 'Hale release 0.1\n' > /etc/hale-release
+
+# Server leftovers in the base image.
+rm -f /usr/lib/dracut/dracut.conf.d/50-bootc-clevis.conf
+rm -f /etc/systemd/system/cryptsetup.target.wants/clevis-luks-askpass.path
+rm -f /usr/share/applications/{htop,nvim,vim}.desktop
+
+# Apply our presets to everything that is installed.
+systemctl preset-all --preset-mode=full >/dev/null 2>&1 || systemctl preset-all
+systemctl --global preset-all >/dev/null 2>&1 || true
+
+# Links that presets cannot decide: they take the alias of whichever unit comes last.
+login=plasmalogin
+if [[ -x /usr/libexec/hale/hale-greeter ]]; then login=greetd; fi
+ln -sfn "/usr/lib/systemd/system/$login.service" /etc/systemd/system/display-manager.service
+ln -sfn /usr/lib/systemd/system/graphical.target /etc/systemd/system/default.target
+
+# The splash draws on the picture the firmware set up. That keeps every graphics driver and its
+# firmware out of the initramfs, which is less than half the size without them.
+splash=text
+if [[ -f /usr/share/plymouth/themes/hale/hale.plymouth ]]; then splash=hale; fi
+printf '[Daemon]\nTheme=%s\nShowDelay=0\nDeviceTimeout=8\nUseSimpledrm=1\n' "$splash" > /usr/share/plymouth/plymouthd.defaults
+rm -f /etc/plymouth/plymouthd.conf
+
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fc-cache -s >/dev/null 2>&1 || true
+glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true

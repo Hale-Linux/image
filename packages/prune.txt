@@ -1,0 +1,7 @@
+# Pulled in by hard dependencies, but never used by Hale. Removed without asking rpm.
+# Each line is checked by tests/image.sh: nothing that stays may need its files.
+desktop-backgrounds-kde
+f45-backgrounds-base
+f45-backgrounds-kde
+plasma-lookandfeel-fedora
+qt6-qtwebengine

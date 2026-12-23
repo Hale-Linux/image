@@ -1,0 +1,32 @@
+#!/bin/bash
+# Checks on a finished system tree. Run inside it:  tests/image.sh
+set -uo pipefail
+bad=0
+ok()   { printf '  ok    %s\n' "$1"; }
+fail() { printf '  FAIL  %s\n' "$1"; bad=$((bad + 1)); }
+check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
+
+check "one kernel with its initramfs" '[[ $(ls /usr/lib/modules | wc -l) == 1 && -s $(echo /usr/lib/modules/*/initramfs.img) ]]'
+check "initramfs holds the splash and ostree" 'l=$(lsinitrd /usr/lib/modules/*/initramfs.img 2>/dev/null); grep -q plymouthd <<<"$l" && grep -q ostree-prepare-root <<<"$l"'
+check "initramfs is small" '(( $(stat -c %s /usr/lib/modules/*/initramfs.img) < 120000000 ))'
+check "no server parts start" '! ls /etc/systemd/system/*.wants | grep -E "homed|countme|raid-check|lvm2|sssd|nfs"'
+check "carries its own name" 'grep -q "^NAME=\"Hale\"" /etc/os-release && ! rpm -q fedora-logos >/dev/null 2>&1'
+check "no Fedora pictures" '! ls /usr/share/pixmaps/fedora-* /usr/share/wallpapers/F45* >/dev/null 2>&1'
+check "remote login is off" '[[ ! -e /etc/systemd/system/multi-user.target.wants/sshd.service ]]'
+check "firewall is on" '[[ -e /etc/systemd/system/multi-user.target.wants/firewalld.service ]]'
+check "a login screen is chosen" '[[ -e $(readlink -f /etc/systemd/system/display-manager.service) ]]'
+check "starts into the desktop" '[[ $(readlink /etc/systemd/system/default.target) == *graphical.target ]]'
+check "Flathub is set up" '[[ -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]'
+check "fish is the shell for new people" 'grep -qx "SHELL=/usr/bin/fish" /etc/default/useradd && grep -q /usr/bin/fish /etc/shells'
+check "no passwords in the image" '! awk -F: "\$2 !~ /^[!*]*\$/ && \$2 != \"x\" {f=1} END {exit !f}" /etc/shadow'
+check "nobody can write to system folders" '[[ -z $(find /usr /etc -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 -print -quit) ]]'
+check "programs find their libraries" '
+    miss=$(for f in /usr/bin/{plasmashell,kwin_wayland,dolphin,plasma-discover,systemsettings,kwrite,gwenview,okular,spectacle,ark,kcalc,alacritty,fish,flatpak,firewall-cmd} /usr/libexec/hale/* /usr/lib/memo/memo-backend; do
+        [[ -f $f ]] || continue; ldd "$f" 2>/dev/null | grep "not found" | sed "s|^|$f: |"; done); [[ -z $miss ]] || { echo "$miss"; false; }'
+for unit in /usr/lib/systemd/system/hale*.{service,socket,timer} /usr/lib/systemd/user/{hale*,memo}.service; do
+    [[ -f $unit ]] || continue
+    kind=; [[ $unit == */user/* ]] && kind=--user
+    out=$(systemd-analyze $kind --man=no --recursive-errors=no verify "$unit" 2>&1 | grep -F "$(basename "$unit")" || true)
+    check "$(basename "$unit") is valid" '[[ -z $out ]] || { echo "$out"; false; }'
+done
+echo; if ((bad)); then echo "$bad checks failed"; exit 1; fi; echo "all checks passed"

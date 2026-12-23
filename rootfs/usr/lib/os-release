@@ -1,0 +1,15 @@
+NAME="Hale"
+VERSION="0.1"
+ID=hale
+ID_LIKE="fedora"
+VERSION_ID=45
+PRETTY_NAME="Hale 0.1"
+VARIANT="Desktop"
+VARIANT_ID=desktop
+ANSI_COLOR="0;38;2;176;141;87"
+LOGO=hale
+CPE_NAME="cpe:/o:hale-linux:hale:45"
+DEFAULT_HOSTNAME="hale"
+HOME_URL="https://github.com/Hale-Linux"
+SUPPORT_URL="https://github.com/Hale-Linux"
+BUG_REPORT_URL="https://github.com/Hale-Linux"
