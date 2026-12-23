@@ -18,6 +18,8 @@ check "a login screen is chosen" '[[ -e $(readlink -f /etc/systemd/system/displa
 check "starts into the desktop" '[[ $(readlink /etc/systemd/system/default.target) == *graphical.target ]]'
 check "Flathub is set up" '[[ -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]'
 check "fish is the shell for new people" 'grep -qx "SHELL=/usr/bin/fish" /etc/default/useradd && grep -q /usr/bin/fish /etc/shells'
+check "helpers for old programs wait for one" '[[ ! -e /usr/lib64/qt6/plugins/kf6/kded/appmenu.so && -x /etc/xdg/Xwayland-session.d/50-hale ]]'
+check "the library cache is ready" '[[ -s /etc/ld.so.cache && $(readlink /etc/systemd/system/ldconfig.service) == /dev/null ]]'
 check "no passwords in the image" '! awk -F: "\$2 !~ /^[!*]*\$/ && \$2 != \"x\" {f=1} END {exit !f}" /etc/shadow'
 check "nobody can write to system folders" '[[ -z $(find /usr /etc -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 -print -quit) ]]'
 check "programs find their libraries" '

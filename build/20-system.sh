@@ -14,9 +14,15 @@ rm -f /usr/lib/dracut/dracut.conf.d/50-bootc-clevis.conf
 rm -f /etc/systemd/system/cryptsetup.target.wants/clevis-luks-askpass.path
 rm -f /usr/share/applications/{htop,nvim,vim}.desktop
 
+# The service of the global menu, which Hale does not have. The window manager loads it by itself,
+# and it wakes the display server for old programs in every session.
+rm -f /usr/lib64/qt6/plugins/kf6/kded/appmenu.so
+
 # Apply our presets to everything that is installed.
 systemctl preset-all --preset-mode=full >/dev/null 2>&1 || systemctl preset-all
 systemctl --global preset-all >/dev/null 2>&1 || true
+# The image already holds the library cache; without this it is made again after every update.
+systemctl mask ldconfig.service >/dev/null
 
 # Links that presets cannot decide: they take the alias of whichever unit comes last.
 login=plasmalogin

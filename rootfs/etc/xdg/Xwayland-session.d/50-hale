@@ -1,0 +1,5 @@
+#!/bin/sh
+# KWin runs this when the first old (X11) program starts. From then on such programs can have a
+# tray icon and a global menu.
+: > "$XDG_RUNTIME_DIR/hale-xwayland"
+exec systemctl --user --no-block start plasma-xembedsniproxy.service plasma-gmenudbusmenuproxy.service
