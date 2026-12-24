@@ -1,0 +1,64 @@
+// Fedora lets the person at the computer do these things without a question. The assistant must not do them
+// behind that person's back: it asks haled, and haled asks on the approval screen.
+//
+// Memo, everything it starts and every app in a sandbox have given up gaining rights for good
+// (no_new_privileges). For them each of these needs the password of an administrator. For the person nothing
+// changes. Settings of the session (sound, display, power profile) and apps from Flathub stay free for all.
+var haleAsks = [
+    // connections, and with them where the traffic of this computer goes
+    "org.freedesktop.NetworkManager.settings.modify.system",
+    "org.freedesktop.NetworkManager.settings.modify.own",
+    "org.freedesktop.NetworkManager.network-control",
+    "org.freedesktop.NetworkManager.enable-disable-network",
+    "org.freedesktop.NetworkManager.enable-disable-wifi",
+    "org.freedesktop.NetworkManager.enable-disable-wwan",
+    "org.freedesktop.NetworkManager.enable-disable-connectivity-check",
+    "org.freedesktop.NetworkManager.wifi.share.protected",
+    "org.freedesktop.NetworkManager.wifi.share.open",
+    // calls and messages cost money
+    "org.freedesktop.ModemManager1.Device.Control",
+    "org.freedesktop.ModemManager1.Messaging",
+    "org.freedesktop.ModemManager1.Voice",
+    "org.freedesktop.ModemManager1.USSD",
+    // turning off, starting something else, staying after the logout, leaving the approval screen
+    "org.freedesktop.login1.power-off",
+    "org.freedesktop.login1.power-off-multiple-sessions",
+    "org.freedesktop.login1.reboot",
+    "org.freedesktop.login1.reboot-multiple-sessions",
+    "org.freedesktop.login1.set-reboot-parameter",
+    "org.freedesktop.login1.set-reboot-to-firmware-setup",
+    "org.freedesktop.login1.set-reboot-to-boot-loader-menu",
+    "org.freedesktop.login1.set-reboot-to-boot-loader-entry",
+    "org.freedesktop.login1.set-self-linger",
+    "org.freedesktop.login1.chvt",
+    // erasing a drive, a new disk password
+    "org.freedesktop.udisks2.modify-device",
+    "org.freedesktop.udisks2.encrypted-change-passphrase",
+    // firmware, Thunderbolt devices, new versions of the system
+    "org.freedesktop.fwupd.update-internal",
+    "org.freedesktop.fwupd.update-internal-trusted",
+    "org.freedesktop.fwupd.update-hotplug-trusted",
+    "org.freedesktop.fwupd.modify-device",
+    "org.freedesktop.bolt.enroll",
+    "org.freedesktop.bolt.authorize",
+    "org.freedesktop.bolt.manage",
+    "org.freedesktop.sysupdate1.update",
+    // a question for a password with words of its own
+    "io.systemd.ask-password.ask"
+];
+
+// polkit knows this only of system services, so the kernel is asked.
+function haleGaveUpRights(pid) {
+    try {
+        polkit.spawn(["/usr/bin/grep", "-q", "^NoNewPrivs:[[:space:]]*1", "/proc/" + pid + "/status"]);
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+polkit.addRule(function (action, subject) {
+    if (haleAsks.indexOf(action.id) >= 0 && subject.user != "root" && haleGaveUpRights(subject.pid))
+        return polkit.Result.AUTH_ADMIN;
+    return polkit.Result.NOT_HANDLED;
+});
