@@ -206,6 +206,16 @@ jobs:
                   "Its base image is of $made. Hale has to move to the next Fedora; the tag 45 of Hale stays, installed computers follow it."
           fi
 
+  # Whoever has an old medium gets this version too, while installing or as an update.
+  try:
+    needs: publish
+    if: ${{ needs.publish.result == 'success' && inputs.tag == '45' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { actions: write }
+    steps:
+      - run: gh workflow run try.yml -R "$GITHUB_REPOSITORY" -f tell=true
+
   failed:
     needs: [look, build, check, publish]
     # Also when a person stopped it: without an issue the clock would start the same again.

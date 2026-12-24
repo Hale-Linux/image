@@ -44,8 +44,8 @@ installing, however old it is.
 * For a larger step than the last number, raise `VERSION` in `rootfs/usr/lib/os-release`.
 
 `tests/release.sh` tests the scripts in `release/`, without network. `try.yml` uses a finished medium as a person does, in virtual
-machines: it installs without internet and takes the update in Hale Center, installs with internet, and installs in English. By hand, with
-the address of the medium, about ten minutes; the pictures are among the artifacts of the run.
+machines: it installs without internet and takes the update in Hale Center, installs with internet, and installs in English. It starts after
+every release with an old medium, and by hand with the address of any other; about ten minutes. The pictures are among the artifacts of the run.
 
 ## Licence
 
