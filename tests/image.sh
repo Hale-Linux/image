@@ -31,6 +31,9 @@ check "every unit that Hale switches on is there" '
     miss=$(for kind in system user; do for unit in $(sed -n "s/^enable //p" /usr/lib/systemd/$kind-preset/40-hale.preset); do
         [[ -e /usr/lib/systemd/$kind/$unit ]] || echo "$unit"; done; done)
     [[ -z $miss ]] || { echo $miss; [[ -n ${HALE_INCOMPLETE:-} ]]; }'
+check "updates need a signature once there is a key" '
+    [[ ! -e /usr/share/pki/containers/hale.pub ]] || jq -e ".default[0].type == \"reject\" and .transports.docker[\"ghcr.io/hale-linux\"][0].type == \"sigstoreSigned\"" /usr/share/containers/policy.json >/dev/null'
+check "programs cannot write to keyboards" 'grep -q "ID_INPUT_KEYBOARD.*TAG-=\"uaccess\"" /usr/lib/udev/rules.d/71-hale-seat.rules && [[ -s /usr/lib/udev/rules.d/73-seat-late.rules ]]'
 check "no passwords in the image" '! awk -F: "\$2 !~ /^[!*]*\$/ && \$2 != \"x\" {f=1} END {exit !f}" /etc/shadow'
 check "nobody can write to system folders" '[[ -z $(find /usr /etc -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 -print -quit) ]]'
 check "programs find their libraries" '

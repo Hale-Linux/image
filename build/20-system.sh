@@ -25,6 +25,16 @@ systemctl --global preset-all >/dev/null 2>&1 || true
 # The image already holds the library cache; without this it is made again after every update.
 systemctl mask ldconfig.service >/dev/null
 
+# New versions of the system must carry Hale's signature. The rule comes with the public key: hale.pub from
+# "skopeo generate-sigstore-key --output-prefix hale". Whoever loses hale.private can never publish an update again.
+if [[ -s $ctx/signing/hale.pub ]]; then
+    install -Dm644 "$ctx/signing/hale.pub" /usr/share/pki/containers/hale.pub
+    install -Dm644 "$ctx/signing/hale.yaml" /usr/share/containers/registries.d/hale.yaml
+    rules=/usr/share/containers/policy.json
+    jq -f "$ctx/signing/policy.jq" "$rules" > "$rules.new"
+    mv "$rules.new" "$rules"
+fi
+
 # What Hale's services need beyond Fedora's policy. SELinux itself does not run while building.
 semodule -n -i "$ctx/selinux/hale.cil"
 

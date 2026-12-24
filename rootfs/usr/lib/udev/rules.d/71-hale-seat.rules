@@ -1,0 +1,4 @@
+# The approval screen is worth something only while no program can press its keys. Fedora gives the person at the
+# computer direct access to game controllers; when one is a keyboard as well, whoever may write to it can hold down Enter.
+# (Monitors cannot be closed the same way: the window manager opens /dev/dri/card* by itself.)
+SUBSYSTEM=="input", ENV{ID_INPUT_KEYBOARD}=="?*", TAG-="uaccess"
