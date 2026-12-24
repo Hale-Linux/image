@@ -69,9 +69,8 @@ jobs:
               tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
           fi
           if [[ $TAG != 45 ]]; then
-              for i in $(seq 60); do if tools/build/hale-vm -n install sh -t 20 true > /dev/null 2>&1; then break; fi; sleep 3; done
-              # What this system follows stands in one file beside it.
-              tools/build/hale-vm -n install sh "unshare -m sh -c 'mount -o remount,rw /sysroot && sed -i s,hale-linux/hale:45,hale-linux/hale:$TAG, /ostree/deploy/default/deploy/*.origin' && bootc status --format=json --format-version=1 | grep -o 'hale-linux/hale:[a-z0-9]*' | sort -u"
+              for i in $(seq 60); do if tools/build/hale-vm -n install sh -t 20 'systemctl is-active -q greetd' > /dev/null 2>&1; then break; fi; sleep 3; done
+              tools/build/hale-vm -n install sh "echo $(gzip -9 < image/release/follow.sh | base64 -w0) | base64 -d | gunzip > /run/follow && bash /run/follow $TAG"
           fi
           tools/vm/test-update.sh -o shots deniz hale1234 "$WANT" | tee use.log
           if [[ $WHAT != update ]] && ! grep -q 'runs already' use.log; then echo "::error::the medium did not install $WANT"; exit 1; fi
