@@ -1,4 +1,7 @@
 enable hale-session.service
 enable hale-auth.service
+# The terminal and GTK programs follow day and night as well.
+enable hale-mood.path
+enable hale-mood.service
 # The assistant starts a little after the desktop, and only for people who have set it up.
 enable memo.timer
