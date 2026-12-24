@@ -13,6 +13,7 @@ printf 'Hale release 0.1\n' > /etc/hale-release
 rm -f /usr/lib/dracut/dracut.conf.d/50-bootc-clevis.conf
 rm -f /etc/systemd/system/cryptsetup.target.wants/clevis-luks-askpass.path
 rm -f /usr/share/applications/{htop,nvim,vim}.desktop
+rm -rf /usr/share/sgml/docbook  # style sheets for writing manuals
 
 # The service of the global menu, which Hale does not have. The window manager loads it by itself,
 # and it wakes the display server for old programs in every session.
@@ -29,7 +30,10 @@ semodule -n -i "$ctx/selinux/hale.cil"
 
 # Links that presets cannot decide: they take the alias of whichever unit comes last.
 login=plasmalogin
-if [[ -x /usr/libexec/hale/hale-greeter ]]; then login=greetd; fi
+if [[ -x /usr/libexec/hale/hale-greeter ]]; then
+    login=greetd
+    rm -rf /usr/share/wallpapers/{Next,Fedora}  # 38 MiB that only the other login screen shows
+fi
 ln -sfn "/usr/lib/systemd/system/$login.service" /etc/systemd/system/display-manager.service
 ln -sfn /usr/lib/systemd/system/graphical.target /etc/systemd/system/default.target
 
