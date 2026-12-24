@@ -19,6 +19,9 @@ dnf remove --no-autoremove "${drop[@]}"
 # Hale carries its own name and pictures; Fedora's logos may not be used on it.
 dnf swap fedora-release generic-release --allowerasing || dnf install generic-release --allowerasing
 dnf install --exclude=fedora-logos generic-logos "${system[@]}" "${desktop[@]}"
-rpm -e --nodeps --noscripts "${prune[@]}"
+# rpm removes nothing at all when one of the names is not there, and what Fedora pulls in changes.
+present=()
+for name in "${prune[@]}"; do if rpm -q "$name" > /dev/null; then present+=("$name"); else echo "not there any more, take it out of prune.txt: $name"; fi; done
+rpm -e --nodeps --noscripts "${present[@]}"
 
 rpm -qa --qf '%{NAME}\n' | sort > /usr/share/hale-packages.txt

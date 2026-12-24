@@ -8,7 +8,8 @@ check() { if ( eval "$2" ); then ok "$1"; else fail "$1"; fi; }
 
 check "one kernel with its initramfs" '[[ $(ls /usr/lib/modules | wc -l) == 1 && -s $(echo /usr/lib/modules/*/initramfs.img) ]]'
 check "initramfs holds the splash and ostree" 'l=$(lsinitrd /usr/lib/modules/*/initramfs.img 2>/dev/null); grep -q plymouthd <<<"$l" && grep -q ostree-prepare-root <<<"$l"'
-check "initramfs is small" '(( $(stat -c %s /usr/lib/modules/*/initramfs.img) < 75000000 ))'
+# About 68 MB, and Fedora's kernel grows. With the drivers and the firmware of graphics cards in it, it would be far beyond this.
+check "initramfs is small" '(( $(stat -c %s /usr/lib/modules/*/initramfs.img) < 100000000 ))'
 check "no server parts start" '! ls /etc/systemd/system/*.wants | grep -E "homed|countme|raid-check|lvm2|sssd|nfs"'
 check "carries its own name" 'grep -q "^NAME=\"Hale\"" /etc/os-release && ! rpm -q fedora-logos >/dev/null 2>&1'
 check "no Fedora pictures" '! ls /usr/share/pixmaps/fedora-* /usr/share/wallpapers/F45* >/dev/null 2>&1'

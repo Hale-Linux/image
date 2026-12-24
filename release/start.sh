@@ -16,7 +16,7 @@ if [[ $older ]]; then
     podman pull -q "docker://$older" > "$name.id"
     # The new version lies on a second disk; where a computer fetches it from makes no difference for what is tested here.
     mkfs.ext4 -q -d "$layout" "$name.new.raw" "$(($(du -sm "$layout" | cut -f1) * 11 / 10 + 64))M"
-    machine_options+=(-drive "file=$name.new.raw,format=raw,if=virtio,readonly=on,serial=new")
+    machine_options+=(-drive "file=$name.new.raw,format=raw,if=none,id=new,readonly=on" -device virtio-blk-pci,drive=new,serial=new)
 else
     podman pull -q "oci:$layout:hale" > "$name.id"
 fi
