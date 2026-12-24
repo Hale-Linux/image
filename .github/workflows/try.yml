@@ -7,11 +7,15 @@
 #
 # The release line starts it after every version with the oldest medium that people still have: that one has to go on installing the
 # newest Hale, and what it installs has to go on taking updates. A failure is tried once more, and then it becomes an issue.
+#
+# With the tag "test" it tries, before anybody has it, what a trial of the release line has made: only the case "update", and the
+# installed computer is told to follow that tag instead of 45.
 name: Try
 on:
   workflow_dispatch:
     inputs:
       medium: { description: "https address of a medium", default: "https://pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev/hale-0.2.1.iso", required: true }
+      tag: { description: "What the installed computer follows: 45, or test for the result of a trial", default: "45" }
       tell: { description: "Write an issue when it fails", type: boolean, default: false }
       again: { description: "Set by itself, for the second try", type: boolean, default: false }
 permissions: { contents: read }
@@ -24,10 +28,10 @@ jobs:
     name: ${{ matrix.what }}
     strategy:
       fail-fast: false
-      matrix: { what: [update, newest, english] }
+      matrix: { what: "${{ fromJSON(inputs.tag == 'test' && '[\"update\"]' || '[\"update\", \"newest\", \"english\"]') }}" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env: { WHAT: "${{ matrix.what }}" }
+    env: { WHAT: "${{ matrix.what }}", TAG: "${{ inputs.tag == 'test' && 'test' || '45' }}" }
     steps:
       - uses: actions/checkout@v5
         with: { path: image }
@@ -44,7 +48,7 @@ jobs:
           curl -sSfL --retry 3 -o hale.iso "$MEDIUM"; ls -l hale.iso; sha256sum hale.iso
           sudo mkdir /run/medium; sudo mount -o loop,ro hale.iso /run/medium
           version() { skopeo inspect "$1" | jq -r '.Labels["org.opencontainers.image.version"]'; }
-          carries=$(version oci:/run/medium/images/hale); newest=$(version docker://ghcr.io/hale-linux/hale:45)
+          carries=$(version oci:/run/medium/images/hale); newest=$(version "docker://ghcr.io/hale-linux/hale:$TAG")
           sudo umount /run/medium
           echo "it carries $carries, the newest is $newest"
           want=$newest; if [[ $WHAT == english ]]; then want=$carries; fi
@@ -63,6 +67,11 @@ jobs:
           if [[ $WHAT != newest ]]; then  # with internet from here on
               tools/build/hale-vm -n install stop 30
               tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
+          fi
+          if [[ $TAG != 45 ]]; then
+              for i in $(seq 60); do if tools/build/hale-vm -n install sh -t 20 true > /dev/null 2>&1; then break; fi; sleep 3; done
+              # What this system follows stands in one file beside it.
+              tools/build/hale-vm -n install sh "unshare -m sh -c 'mount -o remount,rw /sysroot && sed -i s,hale-linux/hale:45,hale-linux/hale:$TAG, /ostree/deploy/default/deploy/*.origin' && bootc status --format=json --format-version=1 | grep -o 'hale-linux/hale:[a-z0-9]*' | sort -u"
           fi
           tools/vm/test-update.sh -o shots deniz hale1234 "$WANT" | tee use.log
           if [[ $WHAT != update ]] && ! grep -q 'runs already' use.log; then echo "::error::the medium did not install $WANT"; exit 1; fi
