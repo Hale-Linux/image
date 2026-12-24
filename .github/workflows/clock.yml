@@ -36,9 +36,14 @@ jobs:
           fi
       - if: always()
         run: |
-          # GitHub also puts a schedule to sleep after 60 quiet days; this keeps it awake.
           for wait in 5 20 60 0; do
-              if gh workflow enable clock.yml -R "$GITHUB_REPOSITORY" && gh workflow run clock.yml -R "$GITHUB_REPOSITORY"; then exit 0; fi
+              case $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/clock.yml" --jq .state) in
+                  active) ;;
+                  disabled_manually) echo "a person holds everything back"; exit 0 ;;
+                  # GitHub puts a workflow with a schedule to sleep when nothing happened here for 60 days.
+                  *) gh workflow enable clock.yml -R "$GITHUB_REPOSITORY" || true ;;
+              esac
+              if gh workflow run clock.yml -R "$GITHUB_REPOSITORY"; then exit 0; fi
               sleep "$wait"
           done
           exit 1

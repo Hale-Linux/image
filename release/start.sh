@@ -31,7 +31,6 @@ check=$(base64 -w0 <<'C'
 {
 new=/dev/disk/by-id/virtio-new
 if [[ -e $new && ! -e /var/lib/hale-took-it ]]; then
-    systemctl is-system-running --wait
     echo "HALE before $(. /usr/lib/os-release; echo "$VERSION")"
     if mkdir -p /run/new && mount -o ro $new /run/new && bootc switch --transport oci /run/new:hale; then touch /var/lib/hale-took-it; systemctl reboot; exit; fi
     echo "HALE failed: the update cannot be installed"; echo "HALE end"; exit

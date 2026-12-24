@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       medium: { description: "https address of a medium", default: "https://pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev/hale-0.2.1.iso", required: true }
-  push: { branches: [try] }
+  push: { branches: [try], paths: [.github/workflows/try.yml] }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 env:
