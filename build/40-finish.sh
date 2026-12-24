@@ -16,7 +16,7 @@ rm -f /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 # An installed system forgets these dates anyway, but in an image a new date makes a new layer that
 # everyone has to download. So folders, and files made while building, all get the same one.
 built=$(rpm -qa --qf '%{BUILDTIME}\n' | sort -n | tail -1)
-for top in /usr /etc /var; do
+for top in /usr /etc /var /sysroot; do
     # /var/cache is empty by now, but the build machine may have a mount in it.
     find "$top" -xdev -path /var/cache -prune -o \( -type d -o -newermt "@$built" \) -exec touch -h -d @0 {} +
 done

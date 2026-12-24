@@ -5,9 +5,9 @@ set -euo pipefail
 ctx=$(dirname "$(dirname "$(realpath "$0")")")
 cp -a --no-preserve=ownership "$ctx/rootfs/." /
 ln -sfn ../usr/lib/os-release /etc/os-release
-echo "Hale release 0.1" > /usr/lib/system-release
-ln -sfn hale-release /etc/system-release 2>/dev/null || true
-printf 'Hale release 0.1\n' > /etc/hale-release
+# With the number of the Fedora it is made from, like VERSION_ID; the one of Hale is only in os-release.
+echo "Hale release 45" | tee /usr/lib/system-release > /etc/hale-release
+ln -sfn hale-release /etc/system-release
 
 # The name in the firmware's list of systems, for the day the firmware forgets it: the boot loader reads it from here.
 for names in /usr/lib/efi/shim/*/EFI/fedora/BOOT*.CSV; do
@@ -76,5 +76,7 @@ rm -f /etc/plymouth/plymouthd.conf
 
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 update-desktop-database -q /usr/share/applications 2>/dev/null || true
-fc-cache -s >/dev/null 2>&1 || true
+# The lists of fonts name the date of each folder, and all folders of an image have the same one in the end.
+find /usr/share/fonts /usr/share/X11/fonts -type d -exec touch -d @0 {} + 2>/dev/null || true
+fc-cache -s -r >/dev/null 2>&1 || true
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
