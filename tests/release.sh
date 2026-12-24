@@ -26,6 +26,13 @@ is "an older tag is not taken" "$("$here/newest.sh" <(sed 's/^core .*/core v0.11
 if MEMO_GIT=$work/nowhere "$here/newest.sh" "$work/now" "$work/none" > /dev/null 2>&1; then echo "FAIL a repository that cannot be read"; exit 1; fi
 is "a repository that cannot be read stops it" "$(ls "$work" | grep -c none || true)" 0
 
+printf '# words\ncore v0.2.2 c2\nboot v0.2.1 b1\nmemo v5.3.1 m2\nguard v0.2.1 g1\n' > "$work/list"
+printf 'core v0.2.1 v0.2.2 c1 c2\nmemo v5.3.0 v5.3.1 m1 m2\nguard - v0.2.1 g0 g1\n' > "$work/changed"
+is "the list inside the image says what came new" "$("$here/inside.sh" "$work/list" "$work/changed" | grep -v '^#')" \
+    $'core v0.2.2 c2 v0.2.1\nboot v0.2.1 b1\nmemo v5.3.1 m2 v5.3.0\nguard v0.2.1 g1 -'
+: > "$work/changed"
+is "the same list when nothing changed" "$("$here/inside.sh" "$work/list" "$work/changed" | tail -4)" "$(tail -4 "$work/list")"
+
 printf 'VERSION="0.2"\n' > "$work/os"
 is "after 0.2" "$("$here/number.sh" "$work/os" 0.2)" 0.2.1
 is "after 0.2.9" "$("$here/number.sh" "$work/os" 0.2.9)" 0.2.10

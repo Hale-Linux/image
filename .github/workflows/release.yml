@@ -75,6 +75,7 @@ jobs:
           elif ((code)); then echo "::error::$said"; exit 1; fi
           number=$(cat next/number)
           sudo sed -i -e "s/^VERSION=.*/VERSION=\"$number\"/" -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Hale $number\"/" /content/src/image/rootfs/usr/lib/os-release
+          release/inside.sh next/versions.txt next/changed.txt | sudo install -Dm644 /dev/stdin /content/src/image/rootfs/usr/share/hale/versions.txt
           release/notes.sh "$number" /content/src < next/changed.txt > next/notes.md; cat next/notes.md
       - name: Compilers
         run: |
