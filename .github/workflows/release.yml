@@ -1,57 +1,54 @@
 # A new tag like v1.2.3 in any repository of Hale, or in Memo, becomes an update for every installed Hale.
 #
-# Looks every quarter of an hour. When there is one: fetch, build, check, start the system once, sign, publish, write the release.
-# What fails becomes an issue here and is not tried again before that issue is closed or a newer tag comes.
+# clock.yml looks for one every ten minutes and starts this: fetch, build, check, start the system once, sign, publish, write the
+# release. What fails becomes an issue here and is not tried again before that issue is closed or a newer tag comes.
 name: Release
 on:
-  schedule: [{ cron: "7,22,37,52 * * * *" }]
   workflow_dispatch:
     inputs:
-      tag: { description: "45 reaches every computer, test nobody", default: "45", required: true }
+      tag: { description: "45 reaches every computer, test nobody", default: "test", required: true }
       anyway: { description: "Build although no tag is new", type: boolean, default: false }
       main: { description: "For a trial: the main branches instead of the newest tags. Only with the tag test", type: boolean, default: false }
 permissions: { contents: read }
 concurrency: { group: release, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
 env:
   GH_TOKEN: ${{ github.token }}
-  TAG: ${{ inputs.tag || '45' }}
+  TAG: ${{ inputs.tag }}
 
 jobs:
   look:
     runs-on: ubuntu-24.04
-    permissions: { contents: read, issues: write, actions: write }
+    permissions: { contents: read, issues: read }
     outputs: { build: "${{ steps.look.outputs.build }}", number: "${{ steps.look.outputs.number }}", name: "${{ steps.look.outputs.name }}" }
     steps:
+      # Everywhere the newest commit and not the one from when this run was asked for: it may have waited for another one.
       - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
       - id: look
         env: { ANYWAY: "${{ inputs.anyway }}", MAIN: "${{ inputs.main }}" }
         run: |
           [[ $TAG =~ ^(45|test)$ ]] || { echo "::error::the tag is 45 or test"; exit 1; }
           [[ $MAIN != true || $TAG == test ]] || { echo "::error::what has no tag never reaches 45"; exit 1; }
-          mkdir next; if [[ $MAIN == true ]]; then set -- --main; fi
-          release/newest.sh "$@" release/versions.txt next/versions.txt | tee next/changed.txt
-          # A failure that a person has not looked at yet: the same versions are not built again and again.
-          name=$(sha256sum < next/versions.txt | cut -c1-12)
-          if [[ $ANYWAY != true ]]; then
-              if [[ ! -s next/changed.txt ]] || gh issue list -R "$GITHUB_REPOSITORY" --state open --json title --jq '.[].title' | grep -qF "($name)"; then exit 0; fi
-          fi
+          set --; if [[ $MAIN == true ]]; then set -- --main; fi
+          code=0; release/look.sh "$@" next || code=$?
+          if ((code == 3)); then if [[ $ANYWAY != true ]]; then exit 0; fi; elif ((code)); then exit "$code"; fi
           last=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -xE '[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
           release/number.sh rootfs/usr/lib/os-release "$last" > next/number
-          { echo build=1; echo "number=$(cat next/number)"; echo "name=$name"; } >> "$GITHUB_OUTPUT"
+          { echo build=1; echo "number=$(cat next/number)"; echo "name=$(cat next/name)"; } >> "$GITHUB_OUTPUT"
       - if: steps.look.outputs.build
         uses: actions/upload-artifact@v4
         with: { name: next, path: next, retention-days: 3 }
-      # GitHub puts a clock to sleep after 60 quiet days. This keeps it going.
-      - if: github.event_name == 'schedule'
-        run: gh workflow enable release.yml -R "$GITHUB_REPOSITORY"
 
   build:
     needs: look
     if: needs.look.outputs.build
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs: { why: "${{ steps.fetch.outputs.why }}" }
     steps:
       - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
       - uses: actions/download-artifact@v4
         with: { name: next, path: next }
       - name: Make room
@@ -63,16 +60,17 @@ jobs:
           # The scripts of tooling/colab expect a folder in memory; here it is one on the disk.
           sudo mkdir -p /content/ram /content/src && sudo mount --bind /content/ram /content/ram && df -h /
       - name: Fetch the sources
+        id: fetch
         run: |
           sudo git config --global --add safe.directory '*'
           code=0; said=$(sudo release/fetch.sh next/versions.txt /content/src) || code=$?
           if ((code == 3)) && grep -q '^memo ' next/changed.txt; then
               # The rest does not wait for Memo.
-              echo "$said" > next/memo-refused
+              echo "$said" > next/memo-refused; echo "why=Hale's changes to Memo do not fit the new version: $said. Adapt them in memo-package (make newer-memo) and tag it." >> "$GITHUB_OUTPUT"
               sed -i '/^memo /d' next/changed.txt; [[ -s next/changed.txt ]] || { echo "::error::The new Memo $said"; exit 1; }
               sed -i "s/^memo .*/$(grep '^memo ' release/versions.txt)/" next/versions.txt
               sudo rm -rf /content/src && sudo release/fetch.sh next/versions.txt /content/src
-          elif ((code)); then echo "::error::$said"; exit 1; fi
+          elif ((code)); then echo "::error::$said"; echo "why=$said" | head -1 >> "$GITHUB_OUTPUT"; exit 1; fi
           number=$(cat next/number)
           sudo sed -i -e "s/^VERSION=.*/VERSION=\"$number\"/" -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Hale $number\"/" /content/src/image/rootfs/usr/lib/os-release
           release/inside.sh next/versions.txt next/changed.txt | sudo install -Dm644 /dev/stdin /content/src/image/rootfs/usr/share/hale/versions.txt
@@ -111,13 +109,16 @@ jobs:
     environment: release
     concurrency: publish
     permissions: { contents: write, packages: write, issues: write, actions: write }
+    outputs: { reached: "${{ steps.publish.outcome }}" }
     steps:
       - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
       - uses: actions/download-artifact@v4
         with: { name: ready, path: next }
       - uses: actions/download-artifact@v4
         with: { name: oci, path: oci }
       - name: Sign and publish
+        id: publish
         env:
           KEY: ${{ secrets.HALE_SIGNING_KEY }}
           PASSPHRASE: ${{ secrets.HALE_SIGNING_PASSPHRASE }}
@@ -149,9 +150,19 @@ jobs:
     if: failure()
     runs-on: ubuntu-24.04
     permissions: { issues: write }
-    env: { NUMBER: "${{ needs.look.outputs.number }}", NAME: "${{ needs.look.outputs.name }}" }
+    env:
+      NUMBER: ${{ needs.look.outputs.number }}
+      NAME: ${{ needs.look.outputs.name }}
+      WHY: ${{ needs.build.outputs.why }}
+      REACHED: ${{ needs.publish.outputs.reached }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - if: env.TAG == '45' && env.NAME != ''
         run: |
-          gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER was not published ($NAME)" \
-              --body "Nothing reached the installed computers. What went wrong: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Closing this issue tries the same again; a newer tag is tried by itself."
+          if [[ $REACHED == success ]]; then
+              gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER is out, but it is not written down ($NAME)" \
+                  --body "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, or the same is built once more under the next number."
+          else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER was not published ($NAME)" \
+                  --body "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.} The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself."
+          fi

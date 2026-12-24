@@ -33,6 +33,14 @@ is "the list inside the image says what came new" "$("$here/inside.sh" "$work/li
 : > "$work/changed"
 is "the same list when nothing changed" "$("$here/inside.sh" "$work/list" "$work/changed" | tail -4)" "$(tail -4 "$work/list")"
 
+# Stands in for GitHub: the titles of the open issues.
+mkdir "$work/bin"; printf '#!/bin/bash\ncat "%s/issues"\n' "$work" > "$work/bin/gh"; chmod +x "$work/bin/gh"; : > "$work/issues"
+look() { local code=0; PATH=$work/bin:$PATH GITHUB_REPOSITORY=t/t VERSIONS=$1 "$here/look.sh" "$work/looked" > "$work/said" || code=$?; echo "$code $(tail -1 "$work/said")"; }
+is "something to release" "$(look "$work/now")" "0 core - v0.10.0 $old $was"
+echo "Hale 0.2.2 was not published ($(cat "$work/looked/name"))" > "$work/issues"
+is "not again while the issue is open" "$(look "$work/now")" "3 these versions failed before, and the issue about it is open"
+is "nothing to release" "$(look "$work/looked/versions.txt")" "3 nothing is new"
+
 printf 'VERSION="0.2"\n' > "$work/os"
 is "after 0.2" "$("$here/number.sh" "$work/os" 0.2)" 0.2.1
 is "after 0.2.9" "$("$here/number.sh" "$work/os" 0.2.9)" 0.2.10
@@ -44,6 +52,7 @@ git clone -q "$work/git/memo" "$work/copy"; echo hale > "$work/copy/hale"; git -
 git -C "$work/copy" format-patch -q -1 -o "$work/git/memo-package/patches"; change memo-package two "A patch"
 printf 'memo-package - %s\nmemo v5.3.0 %s\n' "$(at memo-package)" "$(at memo)" > "$work/list"
 "$here/fetch.sh" "$work/list" "$work/src"
+is "a program can ask for its version" "$(git -C "$work/src/memo" describe --tags --exact-match HEAD~1)" v5.3.0
 is "Memo with the changes" "$(cat "$work/src/memo/file" "$work/src/memo/hale")" $'one\nhale'
 echo other > "$work/git/memo/hale"; change memo two "In the way"
 printf 'memo-package - %s\nmemo v5.4.0 %s\n' "$(at memo-package)" "$(at memo)" > "$work/list"

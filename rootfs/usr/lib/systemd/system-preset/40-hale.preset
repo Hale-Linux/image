@@ -5,8 +5,6 @@ enable hale-guard.service
 enable hale-firstboot.service
 enable hale-apps.service
 enable hale-update.timer
-enable hale-memo.service
-enable hale-memo-update.timer
 enable NetworkManager.service
 enable firewalld.service
 enable bluetooth.service

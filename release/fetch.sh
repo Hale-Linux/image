@@ -9,16 +9,18 @@ set -euo pipefail
 versions=$(realpath "$1") folder=$2
 mkdir -p "$folder"
 one() {
-    local name=$1 commit=$2 from=${HALE_GIT:-https://github.com/Hale-Linux}/$1 deep=(--depth 1)
+    local name=$1 tag=$2 commit=$3 from=${HALE_GIT:-https://github.com/Hale-Linux}/$1 deep=(--depth 1)
     if [[ $name == memo ]]; then from=${MEMO_GIT:-https://github.com/BugraAkdemir/memo.git}; deep=(); fi  # am --3way looks into its history
     git init -q "$folder/$name"
     git -C "$folder/$name" fetch -q "${deep[@]}" "$from" "$commit"
     git -C "$folder/$name" -c advice.detachedHead=false checkout -q FETCH_HEAD
+    # Programs that say their version ask git for it.
+    if [[ $tag == v* ]]; then git -C "$folder/$name" tag -f "$tag" > /dev/null; fi
 }
-while read -r name _ commit; do
+while read -r name tag commit; do
     if [[ -z $name || $name == \#* ]]; then continue; fi
     [[ $name =~ ^[a-z-]+$ && $commit =~ ^[0-9a-f]{40}$ ]] || { echo "fetch.sh: cannot read the line of '$name'" >&2; exit 1; }
-    one "$name" "$commit"
+    one "$name" "$tag" "$commit"
 done < "$versions"
 if [[ -d $folder/memo ]]; then
     patches=("$(realpath "$folder")"/memo-package/patches/*.patch)

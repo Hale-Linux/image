@@ -22,7 +22,7 @@ Description=Tell the build machine how the start went
 Type=oneshot
 StandardOutput=tty
 TTYPath=/dev/ttyS1
-ExecStart=/usr/bin/bash -c 'for i in $(seq 100); do systemctl -q is-active haled.socket greetd.service && break; sleep 2; done; sleep 10; echo; \
+ExecStart=/usr/bin/bash -c 'for i in $(seq 100); do systemctl -q is-active haled.socket && systemctl -q is-active greetd.service && break; sleep 2; done; sleep 10; echo; \
   for u in greetd.service NetworkManager.service firewalld.service; do echo "HALE $u $(systemctl is-active $u)"; done; \
   echo "HALE failed: $(systemctl --failed --plain --no-legend | cut -d" " -f1 | tr "\\n" " ")"; echo "HALE version $(. /usr/lib/os-release; echo $VERSION)"; echo HALE end'
 U

@@ -9,7 +9,7 @@ on:
       release: { description: "The release that holds hale-oci.tar.*", required: true }
       sha256: { description: "The sum of all pieces together on the machine that sent it", required: true }
       address: { description: "Where hale-oci.tar lies, when it is not in the release", default: "" }
-      tag: { description: "45 reaches every computer, test nobody", default: "45", required: true }
+      tag: { description: "45 reaches every computer, test nobody", default: "test", required: true }
 permissions: { contents: write, packages: write }
 concurrency: publish
 jobs:
@@ -29,7 +29,7 @@ jobs:
       - name: Fetch the image
         run: |
           if [[ $ADDRESS == https://* ]]; then
-              curl -sSf --retry 3 -o hale-oci.tar "$ADDRESS"
+              curl -sSfL --retry 3 -o hale-oci.tar "$ADDRESS"
           else
               gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -p "hale-oci.tar.*"
               cat hale-oci.tar.* > hale-oci.tar && rm hale-oci.tar.*
