@@ -31,7 +31,7 @@ jobs:
       - if: failure()
         run: |
           title="The clock cannot look for new tags"
-          if ! gh issue list -R "$GITHUB_REPOSITORY" --state open --json title --jq '.[].title' | grep -qxF "$title"; then
+          if ! gh issue list -R "$GITHUB_REPOSITORY" --app github-actions --state open --json title --jq '.[].title' | grep -qxF "$title"; then
               gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "It goes on trying every ten minutes. Until it can, a new tag reaches nobody. What it says: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Close this when it looks again."
           fi
       - if: always()

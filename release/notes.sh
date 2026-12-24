@@ -6,6 +6,8 @@ set -euo pipefail
 echo "Kurulu bilgisayarlar Hale $1 sürümünü güncelleme olarak alır: Hale Merkezi, *Güncellemeler*. Yeniden kurmak gerekmez."
 echo
 echo "Installed computers get Hale $1 as an update: Hale Center, *Updates*. Nothing has to be installed again."
+echo
+echo "Fedora'nın bugüne kadarki düzeltmeleri de içindedir. · Fedora's repairs up to today are part of it."
 while read -r name old new from to; do
     where=Hale-Linux/$name
     if [[ $name == memo ]]; then where=BugraAkdemir/memo; fi

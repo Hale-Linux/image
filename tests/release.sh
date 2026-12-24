@@ -33,13 +33,17 @@ is "the list inside the image says what came new" "$("$here/inside.sh" "$work/li
 : > "$work/changed"
 is "the same list when nothing changed" "$("$here/inside.sh" "$work/list" "$work/changed" | tail -4)" "$(tail -4 "$work/list")"
 
-# Stands in for GitHub: the titles of the open issues.
-mkdir "$work/bin"; printf '#!/bin/bash\ncat "%s/issues"\n' "$work" > "$work/bin/gh"; chmod +x "$work/bin/gh"; : > "$work/issues"
+# Stands in for GitHub: the titles of the open issues, and the day of the last release.
+mkdir "$work/bin"; printf '#!/bin/bash\ncat "%s/$1"\n' "$work" > "$work/bin/gh"; chmod +x "$work/bin/gh"; : > "$work/issue"; date -u -d '2 days ago' +%FT%TZ > "$work/release"
 look() { local code=0; PATH=$work/bin:$PATH GITHUB_REPOSITORY=t/t VERSIONS=$1 "$here/look.sh" "$work/looked" > "$work/said" || code=$?; echo "$code $(tail -1 "$work/said")"; }
 is "something to release" "$(look "$work/now")" "0 core - v0.10.0 $old $was"
-echo "Hale 0.2.2 was not published ($(cat "$work/looked/name"))" > "$work/issues"
+echo "Hale 0.2.2 was not published ($(cat "$work/looked/name"))" > "$work/issue"
 is "not again while the issue is open" "$(look "$work/now")" "3 these versions failed before, and the issue about it is open"
 is "nothing to release" "$(look "$work/looked/versions.txt")" "3 nothing is new"
+date -u -d '8 days ago' +%FT%TZ > "$work/release"
+is "not the failed ones, however old the last release is" "$(look "$work/looked/versions.txt")" "3 these versions failed before, and the issue about it is open"
+: > "$work/issue"
+is "after a week for what Fedora has repaired" "$(look "$work/looked/versions.txt")" "0 a week has passed: it is time for what Fedora has repaired"
 
 printf 'VERSION="0.2"\n' > "$work/os"
 is "after 0.2" "$("$here/number.sh" "$work/os" 0.2)" 0.2.1
