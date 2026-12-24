@@ -1,8 +1,9 @@
 # A new tag like v1.2.3 in any repository of Hale, or in Memo, becomes an update for every installed Hale.
 #
-# clock.yml looks for one every ten minutes and starts this: fetch, build, check, start the system once, sign, publish, write the
-# release. What fails becomes an issue here and is not tried again before that issue is closed or a newer tag comes. After a week
-# without a tag it builds once more, for what Fedora has repaired.
+# clock.yml looks for one every ten minutes and starts this: run the tests of what changed, fetch, build, start the new system and
+# let the published one take it as an update, sign, publish, write the release. What fails is tried once more; then it becomes an
+# issue here and is not tried again before that issue is closed or a newer tag comes. After a week without a tag it builds once more,
+# for what Fedora has repaired.
 name: Release
 on:
   workflow_dispatch:
@@ -27,6 +28,7 @@ jobs:
       number: ${{ steps.look.outputs.number }}
       name: ${{ steps.look.outputs.name }}
       versions: ${{ steps.look.outputs.versions }}
+      changed: ${{ steps.look.outputs.changed }}
     steps:
       # Everywhere the newest commit and not the one from when this run was asked for: it may have waited for another one.
       - uses: actions/checkout@v5
@@ -41,10 +43,26 @@ jobs:
           if ((code == 3)); then if [[ $ANYWAY != true ]]; then exit 0; fi; elif ((code)); then exit "$code"; fi
           last=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -xE '[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
           release/number.sh rootfs/usr/lib/os-release "$last" > next/number
-          { echo build=1; echo "number=$(cat next/number)"; echo "name=$(cat next/name)"; echo "versions<<END"; cat next/versions.txt; echo END; } >> "$GITHUB_OUTPUT"
+          { echo build=1; echo "number=$(cat next/number)"; echo "name=$(cat next/name)"; echo "versions<<END"; cat next/versions.txt; echo END
+            # Memo is tested where it is built, with Hale's changes in it.
+            echo "changed=$(cut -d' ' -f1 next/changed.txt | grep -vxE 'memo|memo-package' | jq -Rnc '[inputs]')"; } >> "$GITHUB_OUTPUT"
       - if: steps.look.outputs.build
         uses: actions/upload-artifact@v4
         with: { name: next, path: next, retention-days: 3 }
+
+  check:
+    name: Tests of ${{ matrix.name }}
+    needs: look
+    if: needs.look.outputs.build && needs.look.outputs.changed != '[]'
+    strategy: { fail-fast: false, matrix: { name: "${{ fromJSON(needs.look.outputs.changed || '[]') }}" } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: next, path: next }
+      - run: sudo release/check.sh next/versions.txt ${{ matrix.name }}
 
   build:
     needs: look
@@ -111,7 +129,8 @@ jobs:
         with: { name: notes, path: next/notes.md, retention-days: 7 }
 
   publish:
-    needs: [look, build]
+    needs: [look, build, check]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped') }}
     runs-on: ubuntu-24.04
     environment: release
     concurrency: publish
@@ -166,9 +185,9 @@ jobs:
           fi
 
   failed:
-    needs: [look, build, publish]
+    needs: [look, build, check, publish]
     # A job that runs out of time does not count as failed but as cancelled.
-    if: ${{ !cancelled() && needs.look.outputs.build && (needs.build.result != 'success' || needs.publish.result != 'success') }}
+    if: ${{ !cancelled() && needs.look.outputs.build && needs.publish.result != 'success' }}
     runs-on: ubuntu-24.04
     permissions: { issues: write, actions: write }
     env:
@@ -178,6 +197,7 @@ jobs:
       REACHED: ${{ needs.publish.outputs.reached }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       AGAIN: ${{ inputs.again }}
+      TESTS: ${{ needs.check.result }}
     steps:
       - if: env.TAG == '45'
         run: |
@@ -188,5 +208,5 @@ jobs:
                   --body "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, or the same is built once more under the next number."
           else
               gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER was not published ($NAME)" \
-                  --body "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.} The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself."
+                  --body "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.}$([[ $TESTS != failure ]] || echo " A repository's own tests failed, see the jobs called Tests of ….") The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself."
           fi
