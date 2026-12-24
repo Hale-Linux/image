@@ -55,7 +55,7 @@ check "USB disks can be read and locked" 'for p in udisksctl ntfs-3g mkfs.exfat 
 check "the small apps are there by name" 'for p in send space backup first-steps; do [[ -x /usr/bin/hale-$p && ! -L /usr/bin/hale-$p ]] || { echo $p; false; } || exit 1; done'
 check "designs are valid and find their fonts and icons" '
     [[ $(ls /usr/share/hale/designs/*.json | wc -l) -ge 8 ]] && for f in /usr/share/hale/designs/*.json; do jq -e . "$f" >/dev/null || exit 1; done
-    fc-list | grep -q "JetBrains Mono" && [[ -s /usr/share/icons/Hale-line/index.theme && -s /usr/share/icons/Hale-line-dark/index.theme ]]'
+    fc-list | grep "JetBrains Mono" >/dev/null && [[ -s /usr/share/icons/Hale-line/index.theme && -s /usr/share/icons/Hale-line-dark/index.theme ]]'
 check "there are pictures for people and wallpapers to choose" '[[ $(ls /usr/share/hale/avatars | wc -l) -ge 16 && $(ls -d /usr/share/wallpapers/*/ | wc -l) -ge 5 ]]'
 check "the side panel is there" '[[ -s /usr/share/plasma/plasmoids/org.halelinux.panel/metadata.json && -d /usr/lib64/qt6/qml/Qt/labs/folderlistmodel && -d /usr/lib64/qt6/qml/QtQuick/Dialogs ]]'
 for unit in /usr/lib/systemd/system/hale*.{service,socket,timer} /usr/lib/systemd/user/{hale*,memo}.service; do
