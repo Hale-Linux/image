@@ -76,6 +76,8 @@ jobs:
           tools/vm/test-update.sh -o shots deniz hale1234 "$WANT" | tee use.log
           if [[ $WHAT != update ]] && ! grep -q 'runs already' use.log; then echo "::error::the medium did not install $WANT"; exit 1; fi
           if [[ $WHAT == update ]] && grep -q 'runs already' use.log; then echo "::error::there was nothing to update"; exit 1; fi
+          echo "What runs there now, and which version of each part was there before:"
+          tools/build/hale-vm -n install sh 'cat /usr/share/hale/versions.txt; echo "Memo: $(cat /usr/lib/memo/version)"' | tee shots/versions.txt
       - if: always() && env.WHAT != ''
         run: |
           tools/build/hale-vm -n install shot shots/99-at-the-end.png || true
