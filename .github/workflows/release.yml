@@ -1,0 +1,148 @@
+# A new tag like v1.2.3 in any repository of Hale, or in Memo, becomes an update for every installed Hale.
+#
+# Looks every quarter of an hour. When there is one: fetch, build, check, start the system once, sign, publish, write the release.
+# What fails becomes an issue here and is not tried again before that issue is closed or a newer tag comes.
+name: Release
+on:
+  schedule: [{ cron: "7,22,37,52 * * * *" }]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "45 reaches every computer, test nobody", default: "45", required: true }
+      anyway: { description: "Build although no tag is new", type: boolean, default: false }
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag || '45' }}
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, issues: write, actions: write }
+    outputs: { build: "${{ steps.look.outputs.build }}", number: "${{ steps.look.outputs.number }}", name: "${{ steps.look.outputs.name }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - id: look
+        env: { ANYWAY: "${{ inputs.anyway }}" }
+        run: |
+          [[ $TAG =~ ^(45|test)$ ]] || { echo "::error::the tag is 45 or test"; exit 1; }
+          mkdir next
+          release/newest.sh release/versions.txt next/versions.txt | tee next/changed.txt
+          # A failure that a person has not looked at yet: the same versions are not built again and again.
+          name=$(sha256sum < next/versions.txt | cut -c1-12)
+          if [[ $ANYWAY != true ]]; then
+              if [[ ! -s next/changed.txt ]] || gh issue list -R "$GITHUB_REPOSITORY" --state open --json title --jq '.[].title' | grep -qF "($name)"; then exit 0; fi
+          fi
+          last=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -xE '[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
+          release/number.sh rootfs/usr/lib/os-release "$last" > next/number
+          { echo build=1; echo "number=$(cat next/number)"; echo "name=$name"; } >> "$GITHUB_OUTPUT"
+      - if: steps.look.outputs.build
+        uses: actions/upload-artifact@v4
+        with: { name: next, path: next, retention-days: 3 }
+      # GitHub puts a clock to sleep after 60 quiet days. This keeps it going.
+      - if: github.event_name == 'schedule'
+        run: gh workflow enable release.yml -R "$GITHUB_REPOSITORY"
+
+  build:
+    needs: look
+    if: needs.look.outputs.build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: next, path: next }
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          # The scripts of tooling/colab expect a folder in memory; here it is one on the disk.
+          sudo mkdir -p /content/ram /content/src && sudo mount --bind /content/ram /content/ram && df -h /
+      - name: Fetch the sources
+        run: |
+          sudo git config --global --add safe.directory '*'
+          code=0; said=$(sudo release/fetch.sh next/versions.txt /content/src) || code=$?
+          if ((code == 3)) && grep -q '^memo ' next/changed.txt; then
+              # The rest does not wait for Memo.
+              echo "$said" > next/memo-refused
+              sed -i '/^memo /d' next/changed.txt; [[ -s next/changed.txt ]] || { echo "::error::The new Memo $said"; exit 1; }
+              sed -i "s/^memo .*/$(grep '^memo ' release/versions.txt)/" next/versions.txt
+              sudo rm -rf /content/src && sudo release/fetch.sh next/versions.txt /content/src
+          elif ((code)); then echo "::error::$said"; exit 1; fi
+          number=$(cat next/number)
+          sudo sed -i -e "s/^VERSION=.*/VERSION=\"$number\"/" -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Hale $number\"/" /content/src/image/rootfs/usr/lib/os-release
+          release/notes.sh "$number" /content/src < next/changed.txt > next/notes.md; cat next/notes.md
+      - name: Compilers
+        run: sudo bash /content/src/tooling/colab/setup.sh && sudo bash /content/src/tooling/colab/toolchains.sh
+      - name: Parts
+        run: |
+          cd /content/src/tooling
+          # Memo with the changes is there already. Two groups: all at once is too much for the memory of this machine.
+          sudo env MEMO_SRC=/content/src/memo bash colab/parts.sh memo-package brand core boot terminal guard design desktop theme
+          sudo bash colab/parts.sh ui center apps
+      - name: Test Memo
+        run: sudo env HOME=/root make -C /content/src/memo-package check
+      - name: Image
+        run: sudo bash /content/src/tooling/colab/build-image.sh
+      - name: Start it
+        run: |
+          sudo rm -rf /content/ram/* /content/parts /content/src/*/target
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf podman > /dev/null
+          mkdir start; sudo release/start.sh /content/out/oci start
+      - if: always()
+        run: sudo cp -r /content/jobs jobs; sudo cp start/start.log jobs/ || true; sudo chmod -R a+rX jobs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: logs, path: jobs, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: oci, path: /content/out/oci, retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@v4
+        with: { name: ready, path: next, retention-days: 7 }
+
+  publish:
+    needs: [look, build]
+    runs-on: ubuntu-24.04
+    environment: release
+    concurrency: publish
+    permissions: { contents: write, packages: write, issues: write, actions: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: ready, path: next }
+      - uses: actions/download-artifact@v4
+        with: { name: oci, path: oci }
+      - name: Sign and publish
+        env:
+          KEY: ${{ secrets.HALE_SIGNING_KEY }}
+          PASSPHRASE: ${{ secrets.HALE_SIGNING_PASSPHRASE }}
+        run: |
+          tooling=$(awk '$1 == "tooling" { print $3 }' next/versions.txt)
+          git init -q tooling && git -C tooling fetch -q --depth 1 https://github.com/Hale-Linux/tooling "$tooling" && git -C tooling checkout -q FETCH_HEAD
+          umask 077; private=$(mktemp -d); trap 'rm -rf "$private"' EXIT
+          printf '%s\n' "$KEY" > "$private/key"; printf '%s' "$PASSPHRASE" > "$private/phrase"
+          skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "docker://ghcr.io/hale-linux/hale:$TAG"
+      - name: Write it down
+        if: env.TAG == '45'
+        run: |
+          number=$(cat next/number)
+          cp next/versions.txt release/versions.txt
+          git config user.name "Hale" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release/versions.txt && { git diff --cached --quiet || git commit -qm "Write down what Hale $number is made of"; }
+          git pull -q --rebase && git push -q
+          gh release create "$number" -R "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "Hale $number" --notes-file next/notes.md
+          if [[ -s next/memo-refused ]]; then
+              gh issue create -R "$GITHUB_REPOSITORY" --title "The newest Memo is not in Hale $number ($(release/newest.sh release/versions.txt /tmp/next > /dev/null; sha256sum < /tmp/next | cut -c1-12))" \
+                  --body "Hale's changes to Memo do not fit the new version: $(cat next/memo-refused). Adapt them in memo-package (\`make newer-memo\`) and tag it."
+          fi
+
+  failed:
+    needs: [look, build, publish]
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions: { issues: write }
+    env: { NUMBER: "${{ needs.look.outputs.number }}", NAME: "${{ needs.look.outputs.name }}" }
+    steps:
+      - if: env.TAG == '45' && env.NAME != ''
+        run: |
+          gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER was not published ($NAME)" \
+              --body "Nothing reached the installed computers. What went wrong: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Closing this issue tries the same again; a newer tag is tried by itself."
