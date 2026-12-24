@@ -1,0 +1,43 @@
+# Signs a finished image and hands it to every installed Hale.
+#
+# The build machine makes the image; it comes here as the file hale-oci.tar of a release, see
+# tooling/colab/release-image.sh. The key is in the environment "release", which only the branch main may use.
+name: Publish
+on:
+  workflow_dispatch:
+    inputs:
+      release: { description: "The release that holds hale-oci.tar", required: true }
+      sha256: { description: "The sum of that file on the machine that sent it", required: true }
+      tag: { description: "45 reaches every computer, test nobody", default: "45", required: true }
+permissions: { contents: write, packages: write }
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ inputs.release }}
+      SUM: ${{ inputs.sha256 }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: { repository: Hale-Linux/tooling, path: tooling }
+      - name: Fetch the image
+        run: |
+          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -p hale-oci.tar
+          echo "$SUM  hale-oci.tar" | sha256sum -c
+          mkdir oci && tar -C oci -xf hale-oci.tar && rm hale-oci.tar
+      - name: Sign and publish
+        env:
+          KEY: ${{ secrets.HALE_SIGNING_KEY }}
+          PASSPHRASE: ${{ secrets.HALE_SIGNING_PASSPHRASE }}
+        run: |
+          [[ $TAG =~ ^[a-z0-9.-]+$ ]] || exit 64
+          umask 077; private=$(mktemp -d); trap 'rm -rf "$private"' EXIT
+          printf '%s\n' "$KEY" > "$private/key"; printf '%s' "$PASSPHRASE" > "$private/phrase"
+          skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "docker://ghcr.io/hale-linux/hale:$TAG"
+      - name: Let go of the file
+        run: gh release delete-asset "$RELEASE" hale-oci.tar -R "$GITHUB_REPOSITORY" --yes
