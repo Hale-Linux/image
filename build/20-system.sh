@@ -26,6 +26,9 @@ rm -rf /usr/share/sgml/docbook  # style sheets for writing manuals
 # and it wakes the display server for old programs in every session.
 rm -f /usr/lib64/qt6/plugins/kf6/kded/appmenu.so
 
+# One database of devices, made here from all packages. Otherwise every computer makes its own after each update.
+if systemd-hwdb update --usr; then rm -f /etc/udev/hwdb.bin; fi
+
 # Apply our presets to everything that is installed.
 systemctl preset-all --preset-mode=full >/dev/null 2>&1 || systemctl preset-all
 systemctl --global preset-all >/dev/null 2>&1 || true

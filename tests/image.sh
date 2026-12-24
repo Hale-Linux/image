@@ -23,6 +23,7 @@ check "helpers for old programs wait for one" '[[ ! -e /usr/lib64/qt6/plugins/kf
 check "the library cache is ready" '[[ -s /etc/ld.so.cache && $(readlink /etc/systemd/system/ldconfig.service) == /dev/null ]]'
 check "the sounds of the desktop find a driver" 'ls /usr/lib64/libcanberra-*/libcanberra-pulse.so >/dev/null 2>&1'
 check "an empty terminal offers a login" '[[ -e $(readlink -f /etc/systemd/system/autovt@.service) ]]'
+check "devices of all packages are known" '[[ ! -e /etc/udev/hwdb.bin ]] && systemd-hwdb query usb:v04E8p6860d0400 | grep -q ID_MEDIA_PLAYER'
 check "SELinux knows Hale's rules" 'semodule -l | grep -qx hale'
 check "the approval keys belong to Hale" 'grep -rqx "HandleSecureAttentionKey=ignore" /usr/lib/systemd/logind.conf.d'
 check "the system itself is not shown as a drive" 'grep -q "<UDI>/org/kde/fstab/overlay/</UDI>" /etc/skel/.local/share/user-places.xbel'
