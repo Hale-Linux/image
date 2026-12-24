@@ -4,7 +4,7 @@ set -uo pipefail
 bad=0
 ok()   { printf '  ok    %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; bad=$((bad + 1)); }
-check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
+check() { if ( eval "$2" ); then ok "$1"; else fail "$1"; fi; }
 
 check "one kernel with its initramfs" '[[ $(ls /usr/lib/modules | wc -l) == 1 && -s $(echo /usr/lib/modules/*/initramfs.img) ]]'
 check "initramfs holds the splash and ostree" 'l=$(lsinitrd /usr/lib/modules/*/initramfs.img 2>/dev/null); grep -q plymouthd <<<"$l" && grep -q ostree-prepare-root <<<"$l"'
@@ -45,8 +45,19 @@ check "the programs of KDE speak Turkish" '[[ -s /usr/share/qt6/translations/qtb
 check "no passwords in the image" '! awk -F: "\$2 !~ /^[!*]*\$/ && \$2 != \"x\" {f=1} END {exit !f}" /etc/shadow'
 check "nobody can write to system folders" '[[ -z $(find /usr /etc -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 -print -quit) ]]'
 check "programs find their libraries" '
-    miss=$(for f in /usr/bin/{plasmashell,kwin_wayland,dolphin,plasma-discover,systemsettings,kwrite,gwenview,okular,spectacle,ark,kcalc,alacritty,fish,flatpak,firewall-cmd} /usr/libexec/hale/* /usr/lib/memo/memo-backend; do
+    miss=$(for f in /usr/bin/{plasmashell,kwin_wayland,dolphin,plasma-discover,systemsettings,kwrite,gwenview,okular,spectacle,ark,kcalc,alacritty,fish,flatpak,firewall-cmd} /usr/libexec/hale/* /usr/lib/memo/memo-backend /usr/bin/hale-{design,send,center}; do
         [[ -f $f ]] || continue; ldd "$f" 2>/dev/null | grep "not found" | sed "s|^|$f: |"; done); [[ -z $miss ]] || { echo "$miss"; false; }'
+check "other assistants can be confined" '
+    [[ -x /usr/bin/bwrap ]] && grep -qx CONFIG_SECURITY_LANDLOCK=y /usr/lib/modules/*/config && grep -q "^CONFIG_LSM=.*landlock" /usr/lib/modules/*/config &&
+    ! grep -rhqE "^user\.max_user_namespaces *= *0" /usr/lib/sysctl.d /etc/sysctl.d && ! grep -qE "^(RestrictNamespaces|AmbientCapabilities)=" /usr/lib/systemd/user/memo.service'
+check "the engine of Memo finds its libraries" 'for l in libssl.so.3 libcrypto.so.3 libgomp.so.1 libvulkan.so.1 libstdc++.so.6; do [[ -e /usr/lib64/$l ]] || { echo $l; false; } || exit 1; done'
+check "USB disks can be read and locked" 'for p in udisksctl ntfs-3g mkfs.exfat mkfs.fat cryptsetup; do command -v $p >/dev/null || { echo $p; false; } || exit 1; done'
+check "the small apps are there by name" 'for p in send space backup first-steps; do [[ -x /usr/bin/hale-$p && ! -L /usr/bin/hale-$p ]] || { echo $p; false; } || exit 1; done'
+check "designs are valid and find their fonts and icons" '
+    [[ $(ls /usr/share/hale/designs/*.json | wc -l) -ge 8 ]] && for f in /usr/share/hale/designs/*.json; do jq -e . "$f" >/dev/null || exit 1; done
+    fc-list | grep -q "JetBrains Mono" && [[ -s /usr/share/icons/Hale-line/index.theme && -s /usr/share/icons/Hale-line-dark/index.theme ]]'
+check "there are pictures for people and wallpapers to choose" '[[ $(ls /usr/share/hale/avatars | wc -l) -ge 16 && $(ls -d /usr/share/wallpapers/*/ | wc -l) -ge 5 ]]'
+check "the side panel is there" '[[ -s /usr/share/plasma/plasmoids/org.halelinux.panel/metadata.json && -d /usr/lib64/qt6/qml/Qt/labs/folderlistmodel && -d /usr/lib64/qt6/qml/QtQuick/Dialogs ]]'
 for unit in /usr/lib/systemd/system/hale*.{service,socket,timer} /usr/lib/systemd/user/{hale*,memo}.service; do
     [[ -f $unit ]] || continue
     kind=; [[ $unit == */user/* ]] && kind=--user
