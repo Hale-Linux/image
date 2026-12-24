@@ -55,6 +55,11 @@ if [[ -x /usr/libexec/hale/hale-greeter ]]; then
     rm -rf /usr/share/wallpapers/{Next,Fedora}  # 38 MiB that only the other login screen shows
 fi
 ln -sfn "/usr/lib/systemd/system/$login.service" /etc/systemd/system/display-manager.service
+
+# polkit accepts one agent for a session. KDE's stays as the spare of Hale's password window (hale-auth-spare).
+if [[ -x /usr/libexec/hale/hale-auth ]]; then
+    ln -sfn /dev/null /usr/lib/systemd/user/plasma-polkit-agent.service
+fi
 ln -sfn /usr/lib/systemd/system/graphical.target /etc/systemd/system/default.target
 
 # A text login for emergencies, started when somebody switches to an empty terminal (Ctrl+Alt+F3). Fedora's

@@ -16,6 +16,7 @@ check "the firmware will list it as Hale" '[[ $(iconv -f UTF-16 -t UTF-8 /usr/li
 check "remote login is off" '[[ ! -e /etc/systemd/system/multi-user.target.wants/sshd.service ]]'
 check "firewall is on" '[[ -e /etc/systemd/system/multi-user.target.wants/firewalld.service ]]'
 check "the spare login screen has a picture of Hale" '[[ -s $(sed -n "s/^Image=//p" /usr/lib/plasmalogin/plasmalogin.conf.d/50-hale.conf) ]]'
+check "one program asks for passwords" '[[ ! -x /usr/libexec/hale/hale-auth || ( $(readlink /usr/lib/systemd/user/plasma-polkit-agent.service) == /dev/null && -e /etc/systemd/user/graphical-session.target.wants/hale-auth.service && -x /usr/libexec/kf6/polkit-kde-authentication-agent-1 ) ]]'
 check "a login screen is chosen" '[[ -e $(readlink -f /etc/systemd/system/display-manager.service) ]]'
 check "starts into the desktop" '[[ $(readlink /etc/systemd/system/default.target) == *graphical.target ]]'
 check "Flathub is set up" '[[ -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]'
