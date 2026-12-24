@@ -42,4 +42,4 @@ kill "$machine" 2> /dev/null || true
 wait "$machine" || true
 rm -f "$disk"
 grep -a '^HALE' "$said" || { tail -c 4000 "$log"; echo "start.sh: the system did not start" >&2; exit 1; }
-if grep -aqE '^HALE [a-zA-Z]+\.service (inactive|failed|activating)' "$said"; then echo "start.sh: something important does not run" >&2; exit 1; fi
+if grep -aqE '^HALE [a-zA-Z]+\.service (inactive|failed|activating)|^HALE failed: .*[a-z]' "$said"; then echo "start.sh: something does not run as it should" >&2; exit 1; fi

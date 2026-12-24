@@ -20,6 +20,8 @@ git -C "$work/git/core" tag v0.9.0; git -C "$work/git/core" tag v0.10.0-test
 change core three "The third"; git -C "$work/git/core" tag -m words v0.10.0
 is "the newest tag, by number, and the commit behind it" "$("$here/newest.sh" "$work/now" "$work/next")" "core - v0.10.0 $old $(at core)"
 is "the next list" "$(grep ^core "$work/next")" "core v0.10.0 $(at core)"
+was=$(at core); change core four "Not tagged yet"
+is "the main branches, for a trial" "$("$here/newest.sh" --main <(sed "s/^memo-package .*/memo-package - $(at memo-package)/" "$work/next"))" "core v0.10.0 main $was $(at core)"
 is "an older tag is not taken" "$("$here/newest.sh" <(sed 's/^core .*/core v0.11.0 '"$old"'/' "$work/now"))" ""
 if MEMO_GIT=$work/nowhere "$here/newest.sh" "$work/now" "$work/none" > /dev/null 2>&1; then echo "FAIL a repository that cannot be read"; exit 1; fi
 is "a repository that cannot be read stops it" "$(ls "$work" | grep -c none || true)" 0
