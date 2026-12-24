@@ -41,7 +41,10 @@ jobs:
           set --; if [[ $MAIN == true ]]; then set -- --main; fi
           code=0; release/look.sh "$@" next || code=$?
           if ((code == 3)); then if [[ $ANYWAY != true ]]; then exit 0; fi; elif ((code)); then exit "$code"; fi
-          last=$(gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -xE '[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
+          # What 45 calls itself counts as well: it may be out without being written down.
+          last=$({ gh release list -R "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName'
+              skopeo inspect --no-tags --retry-times 3 docker://ghcr.io/hale-linux/hale:45 | jq -r '.Labels["org.opencontainers.image.version"]'
+          } | grep -xE '[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
           release/number.sh rootfs/usr/lib/os-release "$last" > next/number
           { echo build=1; echo "number=$(cat next/number)"; echo "name=$(cat next/name)"; echo "versions<<END"; cat next/versions.txt; echo END
             # Memo is tested where it is built, with Hale's changes in it.
@@ -69,7 +72,7 @@ jobs:
     if: needs.look.outputs.build
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    outputs: { why: "${{ steps.fetch.outputs.why }}", refused: "${{ steps.fetch.outputs.refused }}" }
+    outputs: { why: "${{ steps.fetch.outputs.why }}", refused: "${{ steps.fetch.outputs.refused }}", alone: "${{ steps.fetch.outputs.alone }}" }
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.ref_name }}" }
@@ -90,15 +93,17 @@ jobs:
           code=0; said=$(sudo release/fetch.sh next/versions.txt /content/src) || code=$?
           if ((code == 3)) && grep -q '^memo ' next/changed.txt; then
               # The rest does not wait for Memo.
-              echo refused=1 >> "$GITHUB_OUTPUT"; echo "why=Hale's changes to Memo do not fit the new version: $said. Adapt them in memo-package (make newer-memo) and tag it." >> "$GITHUB_OUTPUT"
-              sed -i '/^memo /d' next/changed.txt; [[ -s next/changed.txt ]] || { echo "::error::The new Memo $said"; exit 1; }
+              echo "refused=$(awk '$1 == "memo" { print $3 }' next/changed.txt)" >> "$GITHUB_OUTPUT"
+              echo "why=Hale's changes to Memo do not fit the new version: $said. Adapt them in memo-package (make newer-memo) and tag it; until then Hale keeps the Memo it has." >> "$GITHUB_OUTPUT"
+              sed -i '/^memo /d' next/changed.txt
+              if [[ ! -s next/changed.txt ]]; then echo alone=1 >> "$GITHUB_OUTPUT"; echo "::error::The new Memo $said"; exit 1; fi
               sed -i "s/^memo .*/$(grep '^memo ' release/versions.txt)/" next/versions.txt
               sudo rm -rf /content/src && sudo release/fetch.sh next/versions.txt /content/src
           elif ((code)); then echo "::error::$said"; echo "why=$said" | head -1 >> "$GITHUB_OUTPUT"; exit 1; fi
           number=$(cat next/number)
           sudo sed -i -e "s/^VERSION=.*/VERSION=\"$number\"/" -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Hale $number\"/" /content/src/image/rootfs/usr/lib/os-release
           release/inside.sh next/versions.txt next/changed.txt | sudo install -Dm644 /dev/stdin /content/src/image/rootfs/usr/share/hale/versions.txt
-          release/notes.sh "$number" /content/src < next/changed.txt > next/notes.md; cat next/notes.md
+          sudo release/notes.sh "$number" /content/src < next/changed.txt > next/notes.md; cat next/notes.md  # fetches the history
       - name: Compilers
         run: |
           sudo bash /content/src/tooling/colab/setup.sh && sudo bash /content/src/tooling/colab/toolchains.sh
@@ -134,8 +139,11 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     concurrency: publish
-    permissions: { contents: write, packages: write, issues: write, actions: write }
+    permissions: { contents: write, packages: write, issues: write }
     outputs: { reached: "${{ steps.publish.outcome }}" }
+    env:
+      NUMBER: ${{ needs.look.outputs.number }}
+      REFUSED: ${{ needs.build.outputs.refused }}
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.ref_name }}" }
@@ -146,10 +154,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: oci, path: oci }
       - name: What it is made of
-        env: { VERSIONS: "${{ needs.look.outputs.versions }}", REFUSED: "${{ needs.build.outputs.refused }}" }
+        env: { VERSIONS: "${{ needs.look.outputs.versions }}" }
         run: |
-          cp release/versions.txt before.txt; printf '%s\n' "$VERSIONS" > release/versions.txt
-          if [[ $REFUSED ]]; then sed -i "s/^memo .*/$(grep '^memo ' before.txt)/" release/versions.txt; fi
+          # Line by line: a repository that somebody added in the meantime stays in the list.
+          while read -r name tag commit; do
+              if [[ ! $name =~ ^[a-z-]+$ || ( $name == memo && $REFUSED ) ]]; then continue; fi
+              sed -i "s/^$name .*/$name $tag $commit/" release/versions.txt
+          done <<< "$VERSIONS"
+          git diff
       - name: Sign and publish
         id: publish
         env:
@@ -161,52 +173,71 @@ jobs:
           umask 077; private=$(mktemp -d); trap 'rm -rf "$private"' EXIT
           printf '%s\n' "$KEY" > "$private/key"; printf '%s' "$PASSPHRASE" > "$private/phrase"
           skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
-          OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "docker://ghcr.io/hale-linux/hale:$TAG"
+          # First under a name that stays, for whoever wants exactly this one again. The computers follow 45, and that name moves
+          # to what lies there complete and signed.
+          hale=docker://ghcr.io/hale-linux/hale stays=$NUMBER; [[ $TAG == 45 ]] || stays=$TAG-new
+          OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "$hale:$stays"
+          skopeo copy -q --retry-times 5 --preserve-digests "$hale:$stays" "$hale:$TAG"
+          [[ $(skopeo inspect --no-tags --format '{{.Digest}}' "$hale:$TAG") == "$(skopeo inspect --format '{{.Digest}}' oci:oci:hale)" ]]
       - name: Write it down
         if: env.TAG == '45'
-        env: { number: "${{ needs.look.outputs.number }}", REFUSED: "${{ needs.build.outputs.refused }}", WHY: "${{ needs.build.outputs.why }}" }
         run: |
-          # A name that stays, for whoever wants exactly this one again. The computers follow 45.
-          skopeo copy -q --preserve-digests docker://ghcr.io/hale-linux/hale:45 "docker://ghcr.io/hale-linux/hale:$number"
           git config user.name "Hale" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add release/versions.txt && { git diff --cached --quiet || git commit -qm "Write down what Hale $number is made of"; }
-          git pull -q --rebase && git push -q
-          gh release create "$number" -R "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "Hale $number" --notes-file next/notes.md
-          if [[ $REFUSED ]]; then
-              gh issue create -R "$GITHUB_REPOSITORY" --title "The newest Memo is not in Hale $number ($(release/newest.sh release/versions.txt /tmp/next > /dev/null; sha256sum < /tmp/next | cut -c1-12))" \
-                  --body "$WHY"
-          fi
+          git add release/versions.txt
+          git diff --cached --quiet || git commit -qm "Write down what Hale $NUMBER is made of"
+          git pull -q --rebase
+          git push -q
+          gh release view "$NUMBER" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+              gh release create "$NUMBER" -R "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "Hale $NUMBER" --notes-file next/notes.md
+      - name: What a person has to know
+        if: env.TAG == '45'
+        continue-on-error: true     # Hale is out, whatever happens here
+        env: { WHY: "${{ needs.build.outputs.why }}" }
+        run: |
+          release/tell.sh --done "was not published|is not written down" "Hale $NUMBER is out."
+          if [[ $REFUSED ]]; then release/tell.sh "Memo $REFUSED does not fit Hale's changes" "$WHY"
+          else release/tell.sh --done "does not fit Hale's changes" "It is in Hale $NUMBER."; fi
           # Fedora makes its base anew almost every day. When it stops, that version has come to its end, and nothing in it is repaired.
-          made=$(skopeo inspect --no-tags docker://quay.io/fedora/fedora-bootc:45 | jq -r .Created) title="Fedora 45 has come to its end"
-          day=$(date -d "$made" +%s)
-          if (($(date +%s) - day > 30 * 86400)) &&
-              ! gh issue list -R "$GITHUB_REPOSITORY" --app github-actions --state open --json title --jq '.[].title' | grep -qxF "$title"; then
-              gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "Its base image is of $made. Hale has to move to the next Fedora; the tag 45 of Hale stays, installed computers follow it."
+          made=$(skopeo inspect --no-tags --retry-times 3 docker://quay.io/fedora/fedora-bootc:45 | jq -r .Created)
+          if (($(date +%s) - $(date -d "$made" +%s) > 30 * 86400)); then
+              release/tell.sh "Fedora 45 has come to its end" \
+                  "Its base image is of $made. Hale has to move to the next Fedora; the tag 45 of Hale stays, installed computers follow it."
           fi
 
   failed:
     needs: [look, build, check, publish]
-    # A job that runs out of time does not count as failed but as cancelled.
-    if: ${{ !cancelled() && needs.look.outputs.build && needs.publish.result != 'success' }}
+    # Also when a person stopped it: without an issue the clock would start the same again.
+    if: ${{ always() && needs.look.outputs.build && needs.publish.result != 'success' }}
     runs-on: ubuntu-24.04
-    permissions: { issues: write, actions: write }
+    permissions: { contents: read, issues: write, actions: write }
     env:
       NUMBER: ${{ needs.look.outputs.number }}
       NAME: ${{ needs.look.outputs.name }}
       WHY: ${{ needs.build.outputs.why }}
+      REFUSED: ${{ needs.build.outputs.refused }}
+      ALONE: ${{ needs.build.outputs.alone }}
       REACHED: ${{ needs.publish.outputs.reached }}
-      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      AGAIN: ${{ inputs.again }}
+      ENDED: ${{ join(needs.*.result, ' ') }}
       TESTS: ${{ needs.check.result }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ANYWAY: ${{ inputs.anyway }}
+      AGAIN: ${{ inputs.again }}
     steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
       - if: env.TAG == '45'
         run: |
-          # One download that breaks off must not hold a version back until a person looks, so everything gets a second try.
-          if [[ $REACHED != success && $AGAIN != true ]] && gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag="$TAG" -f again=true; then exit 0; fi
           if [[ $REACHED == success ]]; then
-              gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER is out, but it is not written down ($NAME)" \
-                  --body "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, or the same is built once more under the next number."
-          else
-              gh issue create -R "$GITHUB_REPOSITORY" --title "Hale $NUMBER was not published ($NAME)" \
-                  --body "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.}$([[ $TESTS != failure ]] || echo " A repository's own tests failed, see the jobs called Tests of ….") The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself."
+              release/tell.sh "Hale $NUMBER is out, but it is not written down ($NAME)" \
+                  "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, within a day, or the same is built once more under the next number."
+          elif [[ $ALONE ]]; then
+              release/tell.sh "Memo $REFUSED does not fit Hale's changes" "$WHY"
+          # One download that breaks off must not hold a version back until a person looks, so everything gets a second try. What a
+          # person stopped, or what ran out of time, does not: both count as cancelled.
+          elif [[ $AGAIN == true || $ENDED == *cancelled* ]] || ! gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag="$TAG" -f anyway="${ANYWAY:-false}" -f again=true; then
+              if [[ $REFUSED ]]; then WHY=; fi    # that was not the reason
+              if [[ $ENDED == *cancelled* ]]; then WHY="It was stopped, or it ran out of time."; fi
+              if [[ $TESTS == failure ]]; then WHY="The tests of a repository failed, see the jobs called Tests of …."; fi
+              release/tell.sh "Hale $NUMBER was not published ($NAME)" \
+                  "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.} The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself."
           fi

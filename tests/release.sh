@@ -33,17 +33,57 @@ is "the list inside the image says what came new" "$("$here/inside.sh" "$work/li
 : > "$work/changed"
 is "the same list when nothing changed" "$("$here/inside.sh" "$work/list" "$work/changed" | tail -4)" "$(tail -4 "$work/list")"
 
-# Stands in for GitHub: the titles of the open issues, and the day of the last release.
-mkdir "$work/bin"; printf '#!/bin/bash\ncat "%s/$1"\n' "$work" > "$work/bin/gh"; chmod +x "$work/bin/gh"; : > "$work/issue"; date -u -d '2 days ago' +%FT%TZ > "$work/release"
-look() { local code=0; PATH=$work/bin:$PATH GITHUB_REPOSITORY=t/t VERSIONS=$1 "$here/look.sh" "$work/looked" > "$work/said" || code=$?; echo "$code $(tail -1 "$work/said")"; }
+# Stands in for GitHub: the open issues of the line, "number title", and the day of the last release. Like the real one it finds
+# nothing when it is asked for the issues of an app.
+mkdir "$work/bin"; cat > "$work/bin/gh" <<X
+#!/bin/bash
+case "\$1 \$2" in
+    "issue list") if [[ " \$* " == *" --author github-actions[bot] "* ]]; then cat "$work/issues"; fi ;;
+    "issue create") if [[ -e $work/nobody && " \$* " == *" --assignee "* ]]; then exit 1; fi; echo "\$((\$(wc -l < "$work/issues") + 1)) \$6" >> "$work/issues" ;;
+    "issue close") sed -i "/^\$3 /d" "$work/issues" ;;
+    "release view") cat "$work/release" ;;
+esac
+X
+chmod +x "$work/bin/gh"; export PATH=$work/bin:$PATH GITHUB_REPOSITORY=t/t
+issues() { : > "$work/issues"; for title in "$@"; do echo "$(($(wc -l < "$work/issues") + 1)) $title" >> "$work/issues"; done; }
+last() { date -u -d "$1 days ago" +%FT%TZ > "$work/release"; }
+look() { local code=0; VERSIONS=$1 "$here/look.sh" "$work/looked" > "$work/said" || code=$?; echo "$code $(tail -1 "$work/said")"; }
+week="a week has passed: it is time for what Fedora has repaired" failed="these versions failed before, and the issue about it is open"
+issues; last 2
 is "something to release" "$(look "$work/now")" "0 core - v0.10.0 $old $was"
-echo "Hale 0.2.2 was not published ($(cat "$work/looked/name"))" > "$work/issue"
-is "not again while the issue is open" "$(look "$work/now")" "3 these versions failed before, and the issue about it is open"
-is "nothing to release" "$(look "$work/looked/versions.txt")" "3 nothing is new"
-date -u -d '8 days ago' +%FT%TZ > "$work/release"
-is "not the failed ones, however old the last release is" "$(look "$work/looked/versions.txt")" "3 these versions failed before, and the issue about it is open"
-: > "$work/issue"
-is "after a week for what Fedora has repaired" "$(look "$work/looked/versions.txt")" "0 a week has passed: it is time for what Fedora has repaired"
+newest=$(cat "$work/looked/versions.txt") new="Hale 0.2.2 was not published ($(cat "$work/looked/name"))"
+issues "$new"
+is "not again while the issue is open" "$(look "$work/now")" "3 $failed"
+last 8
+is "what failed does not hold back what Fedora has repaired" "$(look "$work/now")" "0 $week"
+is "then the published versions are built" "$(cat "$work/looked/versions.txt" "$work/looked/changed.txt")" "$(cat "$work/now")"
+issues "$new" "Hale 0.2.3 was not published ($(cat "$work/looked/name"))"
+is "not even these when they failed as well" "$(look "$work/now")" "3 a week has passed, but the last attempt failed, and the issue about it is open"
+echo "$newest" > "$work/newest"; issues; last 2
+is "nothing to release" "$(look "$work/newest")" "3 nothing is new"
+last 8
+is "after a week for what Fedora has repaired" "$(look "$work/newest")" "0 $week"
+
+issues "Hale 0.2.2 is out, but it is not written down (x)"
+is "not while the list is older than what is out" "$(look "$work/newest")" "3 a release has to be written down first"
+issues; last 2; change memo five "A new Memo"; git -C "$work/git/memo" tag v5.4.0
+is "a new Memo" "$(look "$work/newest" | cut -d' ' -f1-4)" "0 memo v5.3.0 v5.4.0"
+issues "Memo v5.4.0 does not fit Hale's changes"
+is "one that does not fit is not tried again" "$(look "$work/newest")" "3 nothing is new"
+is "everything else goes on without it" "$(look "$work/now"; cat "$work/looked/changed.txt" "$work/looked/versions.txt")" \
+    "0 Memo v5.4.0 waits for changes that fit"$'\n'"core - v0.10.0 $old $was"$'\n'"$newest"
+is "a failed one with the rest does not count for it" "$(issues "Memo v5.3.9 does not fit Hale's changes"; look "$work/newest" | cut -d' ' -f1-4)" "0 memo v5.3.0 v5.4.0"
+issues "Memo v5.4.0 does not fit Hale's changes"; git -C "$work/git/memo-package" tag v0.10.1
+is "with new changes it is tried again" "$(look "$work/newest" > /dev/null; cut -d' ' -f1-3 "$work/looked/changed.txt")" $'memo-package - v0.10.1\nmemo v5.3.0 v5.4.0'
+git -C "$work/git/memo-package" tag -d v0.10.1 > /dev/null; git -C "$work/git/memo" tag -d v5.4.0 > /dev/null; git -C "$work/git/memo" reset -q --hard HEAD~1
+
+issues "Hale 0.2.2 was not published (a)" "Fedora 45 has come to its end" "Hale 0.2.3 was not published (b)"
+"$here/tell.sh" "Fedora 45 has come to its end" "words" > /dev/null
+is "nothing is told twice" "$("$here/tell.sh" --open | grep -c Fedora)" 1
+"$here/tell.sh" --done "was not published" "It is out."
+is "what is done is closed, and only that" "$("$here/tell.sh" --open)" "Fedora 45 has come to its end"
+touch "$work/nobody"; "$here/tell.sh" "Something else" "words"
+is "it is told even when nobody can be named" "$("$here/tell.sh" --open | tail -1)" "Something else"
 
 printf 'VERSION="0.2"\n' > "$work/os"
 is "after 0.2" "$("$here/number.sh" "$work/os" 0.2)" 0.2.1
@@ -58,7 +98,13 @@ printf 'memo-package - %s\nmemo v5.3.0 %s\n' "$(at memo-package)" "$(at memo)" >
 "$here/fetch.sh" "$work/list" "$work/src"
 is "a program can ask for its version" "$(git -C "$work/src/memo" describe --tags --exact-match HEAD~1)" v5.3.0
 is "Memo with the changes" "$(cat "$work/src/memo/file" "$work/src/memo/hale")" $'one\nhale'
-echo other > "$work/git/memo/hale"; change memo two "In the way"
+echo "Hale: something" > "$work/copy/handoff.md"; echo more >> "$work/copy/hale"; git -C "$work/copy" add -A; git -C "$work/copy" commit -qm "With words in the diary"
+git -C "$work/copy" format-patch -q -1 --start-number 2 -o "$work/git/memo-package/patches"; change memo-package three "Another patch"
+echo "5.3.9 is out" > "$work/git/memo/handoff.md"; change memo two "A new entry in the diary"
+printf 'memo-package - %s\nmemo v5.3.9 %s\n' "$(at memo-package)" "$(at memo)" > "$work/list"
+"$here/fetch.sh" "$work/list" "$work/src1"
+is "the diary of Memo is left to Memo" "$(cat "$work/src1/memo/hale" "$work/src1/memo/handoff.md")" $'hale\nmore\n5.3.9 is out'
+echo other > "$work/git/memo/hale"; change memo three "In the way"
 printf 'memo-package - %s\nmemo v5.4.0 %s\n' "$(at memo-package)" "$(at memo)" > "$work/list"
 code=0; said=$("$here/fetch.sh" "$work/list" "$work/src2" 2>/dev/null) || code=$?
 is "changes that do not fit" "$code $said" "3 does not fit: [PATCH] For Hale"

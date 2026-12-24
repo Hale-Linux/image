@@ -41,10 +41,12 @@ for i in $(seq 100); do journalctl -b -o cat --no-pager | grep -q "the login scr
 sleep 5
 for unit in haled.socket greetd.service NetworkManager.service firewalld.service; do echo "HALE $unit $(systemctl is-active $unit)"; done
 echo "HALE failed: $(systemctl --failed --plain --no-legend | cut -d' ' -f1 | tr '\n' ' ')"
-# A version that cannot fetch the next one would cut every computer off from its own repair.
+# A version that cannot fetch the next one would cut every computer off from its own repair. After an update from the second disk
+# the computer would look for the next one there, so only the freshly installed system is asked.
 if [[ ! -e $new ]]; then
     for i in 1 2 3 4 5; do bootc upgrade --check && looks=1 && break; sleep 20; done
     [[ $looks ]] || echo "HALE failed: cannot look for updates"
+    systemctl start hale-update.service || echo "HALE failed: hale-update.service"  # what the computer does every hour
 fi
 echo "HALE version $(. /usr/lib/os-release; echo "$VERSION")"
 echo "HALE end"

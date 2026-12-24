@@ -24,8 +24,10 @@ while read -r name tag commit; do
 done < "$versions"
 if [[ -d $folder/memo ]]; then
     patches=("$(realpath "$folder")"/memo-package/patches/*.patch)
-    if ! git -C "$folder/memo" -c user.name=Hale -c user.email=build@localhost -c commit.gpgsign=false am -q --3way "${patches[@]}" >&2; then
-        echo "does not fit: $(git -C "$folder/memo" am --show-current-patch=raw | sed -n 's/^Subject: //p' | head -1)"
+    memo=(git -C "$folder/memo" -c user.name=Hale -c user.email=build@localhost -c commit.gpgsign=false)
+    # Memo's diary gets a new entry on its first lines with every version, so what the changes write there never fits.
+    if ! "${memo[@]}" am -q --3way --exclude=handoff.md --exclude=handoff-archive.md "${patches[@]}" >&2; then
+        echo "does not fit: $("${memo[@]}" am --show-current-patch=raw | sed -n 's/^Subject: //p' | head -1)"
         exit 3
     fi
 fi

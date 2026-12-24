@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v5
         with: { ref: main }
       - run: |
+          # Whoever switches this workflow off holds everything back, also what this look would have found.
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/clock.yml" --jq .state) == disabled_manually ]]; then exit 0; fi
           # A release that is on its way takes what is new now, or the next look does.
           busy=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length')
           if ((busy)); then echo "the release line is running"; exit 0; fi
@@ -30,10 +32,7 @@ jobs:
           if ((code == 0)); then gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag=45; elif ((code != 3)); then exit "$code"; fi
       - if: failure()
         run: |
-          title="The clock cannot look for new tags"
-          if ! gh issue list -R "$GITHUB_REPOSITORY" --app github-actions --state open --json title --jq '.[].title' | grep -qxF "$title"; then
-              gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "It goes on trying every ten minutes. Until it can, a new tag reaches nobody. What it says: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Close this when it looks again."
-          fi
+          release/tell.sh "The clock cannot look for new tags" "It goes on trying every ten minutes. Until it can, a new tag reaches nobody. What it says: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Close this when it looks again."
       - if: always()
         run: |
           for wait in 5 20 60 0; do
