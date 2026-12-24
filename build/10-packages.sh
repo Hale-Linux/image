@@ -11,6 +11,10 @@ mapfile -t system < <(list system)
 mapfile -t desktop < <(list desktop)
 mapfile -t prune < <(list prune)
 
+# First the accounts, or the packages choose their numbers themselves.
+install -Dm644 "$ctx/packages/accounts.txt" /usr/lib/sysusers.d/00-hale.conf
+systemd-sysusers 00-hale.conf
+
 dnf remove --no-autoremove "${drop[@]}"
 # Hale carries its own name and pictures; Fedora's logos may not be used on it.
 dnf swap fedora-release generic-release --allowerasing || dnf install generic-release --allowerasing

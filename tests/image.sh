@@ -42,6 +42,13 @@ check "updates need a signature once there is a key" '
 check "a fetched Memo is labelled like the one of the image" '[[ $(matchpathcon -n /var/lib/hale/memo/1/memo-backend) == "$(matchpathcon -n /usr/lib/memo/memo-backend)" ]]'
 check "programs cannot write to keyboards" 'grep -q "ID_INPUT_KEYBOARD.*TAG-=\"uaccess\"" /usr/lib/udev/rules.d/71-hale-seat.rules && [[ -s /usr/lib/udev/rules.d/73-seat-late.rules ]]'
 check "the programs of KDE speak Turkish" '[[ -s /usr/share/qt6/translations/qtbase_tr.qm ]]'
+check "the accounts of services have their fixed numbers (packages/accounts.txt)" '
+    list=/usr/lib/sysusers.d/00-hale.conf
+    for file in passwd group; do
+        miss=$(awk -F: "\$3 >= 900 && \$3 < 1000 {print \$1, \$3}" /etc/$file | while read -r name number; do
+            awk -v n="$name" -v i="$number" "\$2 == n && \$3 == i {f=1} END {exit !f}" $list || echo "$name:$number"; done)
+        [[ -z $miss ]] || { echo "$file: $miss"; exit 1; }
+    done'
 check "no passwords in the image" '! awk -F: "\$2 !~ /^[!*]*\$/ && \$2 != \"x\" {f=1} END {exit !f}" /etc/shadow'
 check "nobody can write to system folders" '[[ -z $(find /usr /etc -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 -print -quit) ]]'
 check "programs find their libraries" '

@@ -8,6 +8,7 @@ Installed computers follow this image and update as a whole, with a way back.
 | `packages/remove.txt` | parts of the server-oriented base that a desktop does not need |
 | `packages/system.txt`, `packages/desktop.txt` | what is added, with a reason per group |
 | `packages/prune.txt` | pulled in by a dependency, removed again |
+| `packages/accounts.txt` | the numbers of the services' accounts, which must never change |
 | `rootfs/` | settings: which services run, memory, boot, new people |
 | `build/` | the four steps: packages, system, initramfs, finish |
 | `release/` | how a tag becomes an update, see below |

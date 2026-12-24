@@ -1,0 +1,14 @@
+# The accounts of the system's services, with numbers that never change: the files on an installed computer belong to
+# numbers, not to names, and a package would take whatever number is free at that moment. This file is also
+# /usr/lib/sysusers.d/00-hale.conf in the image, so a service that comes with an update gets the same number everywhere.
+# A new package with an account of its own: add a line here with the next lower number. Never change or reuse one.
+u openvpn     978 "OpenVPN"                         /etc/openvpn
+u nm-openvpn  977 "NetworkManager OpenVPN"
+u colord      976 "colord colour management daemon" /var/lib/colord
+u geoclue     975 -                                 /var/lib/geoclue
+u flatpak     974 "Flatpak system helper"
+u plasmalogin 973 "PLASMALOGIN Greeter Account"     /var/lib/plasmalogin
+u rtkit       972 "RealtimeKit"
+u pipewire    971 "PipeWire System Daemon"          /run/pipewire
+u greetd      970 "greetd daemon"                   /var/lib/greetd
+g power       969
