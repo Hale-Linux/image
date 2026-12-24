@@ -19,7 +19,8 @@ case $#:${1:-} in
     2:*)
         open=$(mine)
         if cut -d' ' -f2- <<< "$open" | grep -qxF -- "$1"; then echo "told already: $1"; exit 0; fi
-        gh issue create -R "$GITHUB_REPOSITORY" --title "$1" --body "$2" --assignee "${TELL:-BugraAkdemir}" ||
-            gh issue create -R "$GITHUB_REPOSITORY" --title "$1" --body "$2" ;;
+        address=$(gh issue create -R "$GITHUB_REPOSITORY" --title "$1" --body "$2"); echo "$address"
+        # Afterwards: told to do both at once, gh writes the issue and then fails when it cannot name the person.
+        gh api -X POST "repos/$GITHUB_REPOSITORY/issues/${address##*/}/assignees" -f "assignees[]=${TELL:-BugraAkdemir}" --jq '"for " + (.assignees | map(.login) | join(" "))' || true ;;
     *) sed -n '5,8s/^# \{0,1\}//p' "$0" >&2; exit 64 ;;
 esac

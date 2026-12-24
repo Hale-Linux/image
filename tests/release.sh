@@ -39,7 +39,8 @@ mkdir "$work/bin"; cat > "$work/bin/gh" <<X
 #!/bin/bash
 case "\$1 \$2" in
     "issue list") if [[ " \$* " == *" --author github-actions[bot] "* ]]; then cat "$work/issues"; fi ;;
-    "issue create") if [[ -e $work/nobody && " \$* " == *" --assignee "* ]]; then exit 1; fi; echo "\$((\$(wc -l < "$work/issues") + 1)) \$6" >> "$work/issues" ;;
+    "issue create") echo "\$((\$(wc -l < "$work/issues") + 1)) \$6" >> "$work/issues"; echo "https://github.com/t/t/issues/\$(wc -l < "$work/issues")" ;;
+    "api -X") echo "\$4 \$6" >> "$work/asked"; [[ ! -e $work/nobody ]] ;;
     "issue close") sed -i "/^\$3 /d" "$work/issues" ;;
     "release view") cat "$work/release" ;;
 esac
@@ -82,8 +83,10 @@ issues "Hale 0.2.2 was not published (a)" "Fedora 45 has come to its end" "Hale 
 is "nothing is told twice" "$("$here/tell.sh" --open | grep -c Fedora)" 1
 "$here/tell.sh" --done "was not published" "It is out."
 is "what is done is closed, and only that" "$("$here/tell.sh" --open)" "Fedora 45 has come to its end"
-touch "$work/nobody"; "$here/tell.sh" "Something else" "words"
-is "it is told even when nobody can be named" "$("$here/tell.sh" --open | tail -1)" "Something else"
+"$here/tell.sh" "Something else" "words" > /dev/null
+is "a person hears of it" "$(cat "$work/asked")" "repos/t/t/issues/2/assignees assignees[]=BugraAkdemir"
+touch "$work/nobody"; "$here/tell.sh" "A third thing" "words" > /dev/null
+is "it is told once, even when nobody can be named" "$("$here/tell.sh" --open | tail -2)" $'Something else\nA third thing'
 
 printf 'VERSION="0.2"\n' > "$work/os"
 is "after 0.2" "$("$here/number.sh" "$work/os" 0.2)" 0.2.1
