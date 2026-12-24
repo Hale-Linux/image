@@ -29,6 +29,7 @@ podman rmi -f "$(tail -1 "$name.id")" > /dev/null
 # What the machine does after every start. Lines that begin with HALE are the answer.
 check=$(base64 -w0 <<'C'
 {
+echo    # systemd asks the terminal for its name first; the answers have to begin a line
 new=/dev/disk/by-id/virtio-new
 if [[ -e $new && ! -e /var/lib/hale-took-it ]]; then
     echo "HALE before $(. /usr/lib/os-release; echo "$VERSION")"
