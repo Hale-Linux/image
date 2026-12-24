@@ -13,6 +13,9 @@ rm -rf /sysroot/ostree
 # The history of the package tool describes the build, not the computer, and differs every time.
 rm -f /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 
+# The tool that writes these lists puts their lines in another order every time.
+for list in /etc/sgml/catalog /etc/sgml/*.cat; do sort -o "$list" "$list"; done
+
 # An installed system forgets these dates anyway, but in an image a new date makes a new layer that
 # everyone has to download. So folders, and files made while building, all get the same one.
 built=$(rpm -qa --qf '%{BUILDTIME}\n' | sort -n | tail -1)
