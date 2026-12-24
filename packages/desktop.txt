@@ -37,6 +37,7 @@ layer-shell-qt
 qt6-qtwayland
 qt6-qtsvg
 qt6-qtmultimedia
+libcanberra-backend-pulse
 kwalletmanager5
 ksshaskpass
 pam-kwallet

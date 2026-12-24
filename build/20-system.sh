@@ -9,6 +9,13 @@ echo "Hale release 0.1" > /usr/lib/system-release
 ln -sfn hale-release /etc/system-release 2>/dev/null || true
 printf 'Hale release 0.1\n' > /etc/hale-release
 
+# The name in the firmware's list of systems, for the day the firmware forgets it: the boot loader reads it from here.
+for names in /usr/lib/efi/shim/*/EFI/fedora/BOOT*.CSV; do
+    text=$(iconv -f UTF-16 -t UTF-8 "$names")
+    { printf '\377\376'; iconv -f UTF-8 -t UTF-16LE <<< "${text//Fedora/Hale}"; } > "$names.new"
+    mv "$names.new" "$names"
+done
+
 # Server leftovers in the base image.
 rm -f /usr/lib/dracut/dracut.conf.d/50-bootc-clevis.conf
 rm -f /etc/systemd/system/cryptsetup.target.wants/clevis-luks-askpass.path
@@ -46,6 +53,10 @@ if [[ -x /usr/libexec/hale/hale-greeter ]]; then
 fi
 ln -sfn "/usr/lib/systemd/system/$login.service" /etc/systemd/system/display-manager.service
 ln -sfn /usr/lib/systemd/system/graphical.target /etc/systemd/system/default.target
+
+# A text login for emergencies, started when somebody switches to an empty terminal (Ctrl+Alt+F3). Fedora's
+# would come from kmscon, which is not here.
+ln -sfn /usr/lib/systemd/system/getty@.service /etc/systemd/system/autovt@.service
 
 # The splash draws on the picture the firmware set up. That keeps every graphics driver and its
 # firmware out of the initramfs, which is less than half the size without them.
