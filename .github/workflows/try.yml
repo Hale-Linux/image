@@ -4,13 +4,15 @@
 #   update   a medium with an older image installs it without internet, then Hale Center brings the newest one
 #   old      the same medium with internet installs the newest one at once
 #   new      a medium with the newest image, without internet, in English
+#
+# With the address of a finished medium all three use that one, and "new" expects the version it carries.
 name: Try
 on:
   workflow_dispatch:
     inputs:
       older: { description: "The older image, as a digest or tag in the registry", default: "sha256:6a91c67ca408434198e40ac4af697736e5b455f1b646d9f1d51c751d817d7a9a", required: true }
       day: { description: "The older medium is made of the sources of this moment", default: "2026-12-24T18:50:00Z", required: true }
-      medium: { description: "https address of a finished medium for 'new', instead of building one", default: "" }
+      medium: { description: "https address of a finished medium, such as the published one, instead of building any", default: "" }
   push: { branches: [try] }
 permissions: { contents: read }
 env:
@@ -31,7 +33,6 @@ jobs:
     steps:
       - name: Get ready
         run: |
-          sudo chmod 666 /dev/kvm
           git clone -q https://github.com/Hale-Linux/tooling tools
           if [[ $GITHUB_REF_NAME == try ]]; then git -C tools checkout -q try; fi
           sudo apt-get update -qq
@@ -44,7 +45,7 @@ jobs:
           { echo "NEWEST=$newest"; echo "WANT=$newest"; if [[ $WHAT == new ]]; then echo "CARRIES=45"; else echo "CARRIES=$OLDER"; fi; } | tee -a "$GITHUB_ENV"
           df -h / | tail -1; nproc; free -m | sed -n 2p
       - name: Sources and compilers for the medium
-        if: matrix.what != 'new' || env.MEDIUM == ''
+        if: env.MEDIUM == ''
         run: |
           # The scripts of tooling/colab expect a folder in memory; here it is one on the disk.
           sudo mkdir -p /content/ram /content/src && sudo mount --bind /content/ram /content/ram
@@ -58,7 +59,14 @@ jobs:
           sudo bash tools/colab/setup.sh && sudo bash tools/colab/toolchains.sh apt rust go
       - name: Make the medium
         run: |
-          if [[ $WHAT == new && $MEDIUM ]]; then curl -sSfL --retry 3 -o hale.iso "$MEDIUM"; ls -l hale.iso; exit; fi
+          if [[ $MEDIUM ]]; then
+              curl -sSfL --retry 3 -o hale.iso "$MEDIUM"; ls -l hale.iso; sha256sum hale.iso
+              sudo mkdir /run/medium; sudo mount -o loop,ro hale.iso /run/medium
+              carries=$(skopeo inspect oci:/run/medium/images/hale | jq -r '.Labels["org.opencontainers.image.version"]')
+              sudo umount /run/medium; echo "it carries $carries"
+              if [[ $WHAT == new ]]; then echo "WANT=$carries" >> "$GITHUB_ENV"; fi
+              exit
+          fi
           case $CARRIES in sha256:*) from=$HALE@$CARRIES ;; *) from=$HALE:$CARRIES ;; esac
           sudo skopeo copy -q "docker://$from" oci:/content/out/oci:hale
           sudo bash tools/colab/parts.sh brand boot installer tooling
@@ -67,6 +75,7 @@ jobs:
       - name: Install from it
         run: |
           case $WHAT in update) set -- -offline; plan=tr ;; old) set --; plan=tr ;; new) set -- -offline; plan=en ;; esac
+          sudo chmod 666 /dev/kvm  # not earlier: the packages put it back
           tools/vm/test-install.sh -m 4096 -i "$PWD/hale.iso" "tools/vm/plans/$plan.json" "$@"
           rm hale.iso
       - name: Use it
