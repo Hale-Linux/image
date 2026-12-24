@@ -72,3 +72,10 @@ google-noto-sans-mono-vf-fonts
 google-noto-color-emoji-fonts
 rsms-inter-fonts
 jetbrains-mono-fonts
+
+# USB disks and sticks, also those from Windows, for Dolphin and for backups.
+udisks2
+udisks2-btrfs
+ntfs-3g
+exfatprogs
+dosfstools

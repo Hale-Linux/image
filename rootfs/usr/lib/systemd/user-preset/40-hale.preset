@@ -9,3 +9,6 @@ enable hale-design.service
 enable memo.timer
 # Agents of other makers are connected to Memo when somebody installs one.
 enable memo-agents.timer
+# First steps show themselves once; the reminder looks once a day, and only if a backup was ever made.
+enable hale-first-steps.service
+enable hale-backup-remind.timer
