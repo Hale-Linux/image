@@ -10,5 +10,15 @@ find /usr -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || tr
 find /boot -mindepth 1 -delete 2>/dev/null || true
 rm -rf /sysroot/ostree
 
+# The history of the package tool describes the build, not the computer, and differs every time.
+rm -f /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
+
+# An installed system forgets these dates anyway, but in an image a new date makes a new layer that
+# everyone has to download. So folders, and files made while building, all get the same one.
+built=$(rpm -qa --qf '%{BUILDTIME}\n' | sort -n | tail -1)
+for top in /usr /etc /var; do
+    find "$top" -xdev \( -type d -o -newermt "@$built" \) -exec touch -h -d @0 {} +
+done
+
 # bootc needs a real /proc; the Colab build runs the same check in user-mode Linux instead.
 if [[ ${HALE_LINT:-1} == 1 ]]; then bootc container lint; fi
