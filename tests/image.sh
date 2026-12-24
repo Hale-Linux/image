@@ -15,6 +15,7 @@ check "no Fedora pictures" '! ls /usr/share/pixmaps/fedora-* /usr/share/wallpape
 check "the firmware will list it as Hale" '[[ $(iconv -f UTF-16 -t UTF-8 /usr/lib/efi/shim/*/EFI/fedora/BOOTX64.CSV) == "shimx64.efi,Hale,"* ]]'
 check "remote login is off" '[[ ! -e /etc/systemd/system/multi-user.target.wants/sshd.service ]]'
 check "firewall is on" '[[ -e /etc/systemd/system/multi-user.target.wants/firewalld.service ]]'
+check "the spare login screen has a picture of Hale" '[[ -s $(sed -n "s/^Image=//p" /usr/lib/plasmalogin/plasmalogin.conf.d/50-hale.conf) ]]'
 check "a login screen is chosen" '[[ -e $(readlink -f /etc/systemd/system/display-manager.service) ]]'
 check "starts into the desktop" '[[ $(readlink /etc/systemd/system/default.target) == *graphical.target ]]'
 check "Flathub is set up" '[[ -s /etc/flatpak/remotes.d/flathub.flatpakrepo ]]'
