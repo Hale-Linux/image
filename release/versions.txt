@@ -1,0 +1,17 @@
+# What the published Hale is made of: repository, tag, commit. The workflow release.yml writes it; a tag that is newer
+# than the one here starts the next release. "-" is a repository that has no tag yet.
+tooling - eb50d2f0de07807665eb7f70fa078c21e5a03870
+brand - 2403bf2f8e3a21939a99a75b8c163d2634c8bf90
+core - ed85068cfda93054e6a93d911c70ad7fdc32124a
+desktop - 02eb87953f366be4f2cf9c545625f522873d806a
+ui - 92a76bccfc594741bbb2df0ce367a9d0ccb97228
+theme - 8f750b9571af5701e5474312fd82123a23d6a927
+boot - c659c53ed1af63bf0a9fe0b3a91c1751f0542eb5
+terminal - 18131e16f28321f8a7d29929dd3c16469595f091
+center - 5ee6e1595565863d3284db1ec32f97381a5ad311
+guard - d05744098b45a45fde0d371c0c6ebcaba039b880
+memo-package - a164a7ea7165712ef0cd6fb05331e0a75b0d504c
+design - 355b2cae080374ce8129bf3abdd39e056d64464c
+apps - 995d8bfc4e1edf1f76530214a06fc04fdeae5146
+image - b9bd67c82546f2da8d1d5cfdea834a43be40d532
+memo v5.3.0 7276219cddad265ed84acf38585c61ba66702b4c
