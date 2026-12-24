@@ -1,6 +1,5 @@
 # What runs on a Hale computer. Everything not named here follows Fedora's presets.
 enable haled.socket
-enable haled.service
 enable hale-approve.service
 enable hale-guard.service
 enable hale-firstboot.service
