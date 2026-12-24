@@ -17,7 +17,8 @@ rm -f /usr/lib/sysimage/libdnf5/transaction_history.sqlite*
 # everyone has to download. So folders, and files made while building, all get the same one.
 built=$(rpm -qa --qf '%{BUILDTIME}\n' | sort -n | tail -1)
 for top in /usr /etc /var; do
-    find "$top" -xdev \( -type d -o -newermt "@$built" \) -exec touch -h -d @0 {} +
+    # /var/cache is empty, but may hold a mount of the build machine.
+    find "$top" -xdev -path "/var/cache/*" -prune -o \( -type d -o -newermt "@$built" \) -exec touch -h -d @0 {} +
 done
 
 # bootc needs a real /proc; the Colab build runs the same check in user-mode Linux instead.
