@@ -8,7 +8,7 @@ check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
 check "one kernel with its initramfs" '[[ $(ls /usr/lib/modules | wc -l) == 1 && -s $(echo /usr/lib/modules/*/initramfs.img) ]]'
 check "initramfs holds the splash and ostree" 'l=$(lsinitrd /usr/lib/modules/*/initramfs.img 2>/dev/null); grep -q plymouthd <<<"$l" && grep -q ostree-prepare-root <<<"$l"'
-check "initramfs is small" '(( $(stat -c %s /usr/lib/modules/*/initramfs.img) < 120000000 ))'
+check "initramfs is small" '(( $(stat -c %s /usr/lib/modules/*/initramfs.img) < 75000000 ))'
 check "no server parts start" '! ls /etc/systemd/system/*.wants | grep -E "homed|countme|raid-check|lvm2|sssd|nfs"'
 check "carries its own name" 'grep -q "^NAME=\"Hale\"" /etc/os-release && ! rpm -q fedora-logos >/dev/null 2>&1'
 check "no Fedora pictures" '! ls /usr/share/pixmaps/fedora-* /usr/share/wallpapers/F45* >/dev/null 2>&1'
@@ -23,6 +23,14 @@ check "the library cache is ready" '[[ -s /etc/ld.so.cache && $(readlink /etc/sy
 check "SELinux knows Hale's rules" 'semodule -l | grep -qx hale'
 check "the approval keys belong to Hale" 'grep -rqx "HandleSecureAttentionKey=ignore" /usr/lib/systemd/logind.conf.d'
 check "the system itself is not shown as a drive" 'grep -q "<UDI>/org/kde/fstab/overlay/</UDI>" /etc/skel/.local/share/user-places.xbel'
+check "a broken start leads back to the menu" 'grep -q "rd.shell=0.*rd.emergency=reboot" /usr/lib/bootc/kargs.d/10-hale.toml'
+check "polkit knows every action in Hale's rules" '
+    miss=$(grep -oE "\"(org|io)\.[A-Za-z0-9.-]+\"" /usr/share/polkit-1/rules.d/05-hale.rules | while read -r id; do
+        grep -rqF "<action id=$id>" /usr/share/polkit-1/actions || echo "$id"; done); [[ -z $miss ]] || { echo "$miss"; false; }'
+check "every unit that Hale switches on is there" '
+    miss=$(for kind in system user; do for unit in $(sed -n "s/^enable //p" /usr/lib/systemd/$kind-preset/40-hale.preset); do
+        [[ -e /usr/lib/systemd/$kind/$unit ]] || echo "$unit"; done; done)
+    [[ -z $miss ]] || { echo $miss; [[ -n ${HALE_INCOMPLETE:-} ]]; }'
 check "no passwords in the image" '! awk -F: "\$2 !~ /^[!*]*\$/ && \$2 != \"x\" {f=1} END {exit !f}" /etc/shadow'
 check "nobody can write to system folders" '[[ -z $(find /usr /etc -xdev \( -type f -o -type d \) -perm -0002 ! -perm -1000 -print -quit) ]]'
 check "programs find their libraries" '

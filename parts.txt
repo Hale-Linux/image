@@ -1,0 +1,11 @@
+# Everything that Hale adds to Fedora's packages: repositories of Hale-Linux, in the order in which they are put in.
+brand
+core
+desktop
+ui
+theme
+boot
+terminal
+center
+guard
+memo-package
