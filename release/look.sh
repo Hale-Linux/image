@@ -5,15 +5,16 @@
 # Ends with 0 when there is: a new tag, or a week without a release, because every build also brings what Fedora has repaired.
 # Ends with 3 when nothing is new, or when these very versions failed before and the issue about them is still open: the same
 # is not built again and again. What is held back like this does not hold back Fedora's repairs: after a week the published
-# versions are built once more. Needs gh, and GITHUB_REPOSITORY.
+# versions are built once more. What newest.sh finds odd lies in odd.txt. Needs gh, and GITHUB_REPOSITORY.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")")
 main=(); if [[ ${1:-} == --main ]]; then main=(--main); shift; fi
 (($# == 1)) || { sed -n '3s/^# //p' "$0" >&2; exit 64; }
 mkdir -p "$1"
 published=${VERSIONS:-$here/versions.txt}
-"$here/newest.sh" "${main[@]}" "$published" "$1/versions.txt" > "$1/changed.txt"
-cat "$1/changed.txt"
+code=0; "$here/newest.sh" "${main[@]}" "$published" "$1/versions.txt" > "$1/changed.txt" 2> "$1/odd.txt" || code=$?
+cat "$1/odd.txt" >&2; cat "$1/changed.txt"
+((code == 0)) || exit 1
 titles=$("$here/tell.sh" --open)
 # A Memo that Hale's changes do not fit waits for new changes. Everything else goes on without it.
 memo=$(awk '$1 == "memo" { print $3 }' "$1/changed.txt")

@@ -22,6 +22,7 @@ env:
 jobs:
   look:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions: { contents: read, issues: read }
     outputs:
       build: ${{ steps.look.outputs.build }}
@@ -137,6 +138,7 @@ jobs:
     needs: [look, build, check]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     environment: release
     concurrency: publish
     permissions: { contents: write, packages: write, issues: write }
@@ -209,6 +211,7 @@ jobs:
     # Also when a person stopped it: without an issue the clock would start the same again.
     if: ${{ always() && needs.look.outputs.build && needs.publish.result != 'success' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions: { contents: read, issues: write, actions: write }
     env:
       NUMBER: ${{ needs.look.outputs.number }}

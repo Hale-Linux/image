@@ -30,11 +30,13 @@ installing, however old it is.
 * `release/versions.txt` says what the published Hale is made of. Commits without a tag reach nobody. An image carries the same list as
   `/usr/share/hale/versions.txt`; Hale Center shows from it what came new.
 * Every published version also keeps a name of its own in the registry, such as `hale:0.2.2`. Computers follow `hale:45`.
-* Tags with something behind the number, such as `v1.2.3-test`, are ignored, and so is a tag that was moved.
+* Tags with something behind the number, such as `v1.2.3-test`, are ignored, and so is a tag that was moved. A published tag cannot be taken
+  back: repair the fault and set a higher one. Whoever deletes a tag that was a mistake writes the right line into `versions.txt` as well.
 * What fails is tried once more. When it fails again nothing is published, and an issue says why; as long as it is open, the same versions
-  are not tried again.
-* After a week without a tag Hale is built all the same, because every build brings what Fedora has repaired.
-* When Hale's changes do not fit a new Memo, the rest is published with the Memo before, and an issue names the change.
+  are not tried again. Stopping a run by hand leaves such an issue too. The next version that comes out closes it.
+* After a week without a release Hale is built all the same, because every build brings what Fedora has repaired.
+* When Hale's changes do not fit a new Memo, everything else goes on with the Memo before, and an issue names the change. New changes with a
+  tag in `memo-package` bring that Memo along.
 * A person starts it by hand with *Run workflow*. The tag `test` reaches nobody; with it, `main` takes the main branches instead of the
   tags, to see before tagging whether they go together.
 * The clock winds itself up. Should it stand still: `gh workflow run clock.yml -R Hale-Linux/image`. To hold everything back, disable

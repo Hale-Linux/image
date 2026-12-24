@@ -6,12 +6,13 @@
 #   NEXT       gets the same list with the newest tags
 #   --main     the branch main of every repository of Hale instead of its tags, for a trial before there is a tag
 # Prints one line "repository old-tag new-tag old-commit new-commit" for each that changed. Only tags like v1.2.3
-# count; v1.2.3-test and the like never reach anybody. A tag that is moved is ignored: a change needs a new one.
+# count; v1.2.3-test and the like never reach anybody. A tag that is moved is ignored: a change needs a new one. When a tag was
+# published by mistake and taken away again, all later ones are lower: that is said on the error output.
 set -euo pipefail
 shopt -s inherit_errexit
 
 main=; if [[ ${1:-} == --main ]]; then main=1; shift; fi
-(($# == 1 || $# == 2)) || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 64; }
+(($# == 1 || $# == 2)) || { sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 64; }
 address() {
     if [[ $1 == memo ]]; then echo "${MEMO_GIT:-https://github.com/BugraAkdemir/memo.git}"; else echo "${HALE_GIT:-https://github.com/Hale-Linux}/$1"; fi
 }
@@ -31,6 +32,7 @@ while read -r name tag commit; do
     if [[ $new == main && $at != "$commit" ]] || [[ $new == v* && $new != "$tag" && $(printf '%s\n' "${tag/#-/v0.0.0}" "$new" | sort -V | tail -1) == "$new" ]]; then
         echo "$name $tag $new $commit $at"
         tag=$new commit=$at
+    elif [[ $new == v* && $new != "$tag" ]]; then echo "$name $tag is published and gone; $new is lower and is not taken" >&2
     fi
     next+="$name $tag $commit"$'\n'
 done < "$1"

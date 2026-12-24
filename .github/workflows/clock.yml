@@ -29,6 +29,9 @@ jobs:
           busy=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length')
           if ((busy)); then echo "the release line is running"; exit 0; fi
           code=0; release/look.sh next || code=$?
+          if [[ -s next/odd.txt ]] && ((code == 0 || code == 3)); then
+              release/tell.sh "A tag is lower than the published one" "$(cat next/odd.txt). Until a higher one comes, nothing new of it reaches anybody. After a tag that was a mistake, write the right line into release/versions.txt."
+          fi
           if ((code == 0)); then gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag=45; elif ((code != 3)); then exit "$code"; fi
       - if: failure()
         run: |

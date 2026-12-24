@@ -22,7 +22,9 @@ is "the newest tag, by number, and the commit behind it" "$("$here/newest.sh" "$
 is "the next list" "$(grep ^core "$work/next")" "core v0.10.0 $(at core)"
 was=$(at core); change core four "Not tagged yet"
 is "the main branches, for a trial" "$("$here/newest.sh" --main <(sed "s/^memo-package .*/memo-package - $(at memo-package)/" "$work/next"))" "core v0.10.0 main $was $(at core)"
-is "an older tag is not taken" "$("$here/newest.sh" <(sed 's/^core .*/core v0.11.0 '"$old"'/' "$work/now"))" ""
+is "an older tag is not taken" "$("$here/newest.sh" <(sed 's/^core .*/core v0.11.0 '"$old"'/' "$work/now") 2> "$work/odd")" ""
+is "and that is said" "$(cat "$work/odd")" "core v0.11.0 is published and gone; v0.10.0 is lower and is not taken"
+is "otherwise nothing is odd" "$("$here/newest.sh" "$work/now" 2>&1 > /dev/null)" ""
 if MEMO_GIT=$work/nowhere "$here/newest.sh" "$work/now" "$work/none" > /dev/null 2>&1; then echo "FAIL a repository that cannot be read"; exit 1; fi
 is "a repository that cannot be read stops it" "$(ls "$work" | grep -c none || true)" 0
 
