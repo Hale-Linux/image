@@ -82,3 +82,5 @@ dosfstools
 
 # Memo runs the assistants of other makers inside it; without it only Memo itself is offered.
 bubblewrap
+libgomp
+openssl-libs
