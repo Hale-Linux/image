@@ -3,6 +3,8 @@ enable hale-auth.service
 # The terminal and GTK programs follow day and night as well.
 enable hale-mood.path
 enable hale-mood.service
+# A changed system is brought together with what the person chose for its look.
+enable hale-design.service
 # The assistant starts a little after the desktop, and only for people who have set it up.
 enable memo.timer
 # Agents of other makers are connected to Memo when somebody installs one.

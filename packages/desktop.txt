@@ -56,3 +56,6 @@ ffmpegthumbs
 kdegraphics-thumbnailers
 alacritty
 fish
+
+# Copy and paste in a virtual machine; it only starts where there is one.
+spice-vdagent
