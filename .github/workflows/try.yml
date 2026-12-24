@@ -2,6 +2,7 @@
 # step leaves a picture; they are among the artifacts of the run. Nothing is published.
 #
 #   update   without internet the medium installs the version it carries; then Hale Center brings the newest one
+#   alone    the same, but nobody looks for it: the newest one has to come by itself, with a message
 #   newest   with internet the same medium installs the newest version at once
 #   english  without internet, in English
 #
@@ -28,7 +29,7 @@ jobs:
     name: ${{ matrix.what }}
     strategy:
       fail-fast: false
-      matrix: { what: "${{ fromJSON(inputs.tag == 'test' && '[\"update\", \"newest\"]' || '[\"update\", \"newest\", \"english\"]') }}" }
+      matrix: { what: "${{ fromJSON(inputs.tag == 'test' && '[\"update\", \"alone\", \"newest\"]' || '[\"update\", \"alone\", \"newest\", \"english\"]') }}" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WHAT: "${{ matrix.what }}", TAG: "${{ inputs.tag == 'test' && 'test' || '45' }}" }
@@ -51,11 +52,11 @@ jobs:
           echo "it carries $carries, the newest is $newest"
           want=$newest; if [[ $WHAT == english ]]; then want=$carries; fi
           { echo "CARRIES=$carries"; echo "WANT=$want"; } >> "$GITHUB_ENV"
-          if [[ $WHAT == update && $carries == "$newest" ]]; then echo "::notice::It carries the newest version: there is no update to try."; echo "WHAT=" >> "$GITHUB_ENV"; fi
+          if [[ $WHAT == @(update|alone) && $carries == "$newest" ]]; then echo "::notice::It carries the newest version: there is no update to try."; echo "WHAT=" >> "$GITHUB_ENV"; fi
       - name: Install from it
         if: env.WHAT != ''
         run: |
-          case $WHAT in update) set -- -offline; plan=tr ;; newest) set --; plan=tr ;; english) set -- -offline; plan=en ;; esac
+          case $WHAT in update | alone) set -- -offline; plan=tr ;; newest) set --; plan=tr ;; english) set -- -offline; plan=en ;; esac
           sudo chmod 666 /dev/kvm  # not earlier: the packages put it back
           tools/vm/test-install.sh -m 4096 -t "$TAG" -i "$PWD/hale.iso" "tools/vm/plans/$plan.json" "$@"
           rm hale.iso
@@ -66,9 +67,13 @@ jobs:
               tools/build/hale-vm -n install stop 30
               tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
           fi
-          tools/vm/test-update.sh -o shots deniz hale1234 "$WANT" | tee use.log
-          if [[ $WHAT != update ]] && ! grep -q 'runs already' use.log; then echo "::error::the medium did not install $WANT"; exit 1; fi
-          if [[ $WHAT == update ]] && grep -q 'runs already' use.log; then echo "::error::there was nothing to update"; exit 1; fi
+          set --; if [[ $WHAT == alone ]]; then set -- -a; fi
+          tools/vm/test-update.sh "$@" -o shots deniz hale1234 "$WANT" | tee use.log
+          if grep -q 'runs already' use.log; then
+              if [[ $WHAT == @(update|alone) ]]; then echo "::error::there was nothing to update"; exit 1; fi
+          elif [[ $WHAT != @(update|alone) ]]; then
+              echo "::error::the medium did not install $WANT"; exit 1
+          fi
           echo "What runs there now, and which version of each part was there before:"
           tools/build/hale-vm -n install sh 'cat /usr/share/hale/versions.txt; echo "Memo: $(cat /usr/lib/memo/version)"' | tee shots/versions.txt
       - if: always() && env.WHAT != ''
