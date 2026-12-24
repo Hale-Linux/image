@@ -30,6 +30,7 @@ jobs:
       name: ${{ steps.look.outputs.name }}
       versions: ${{ steps.look.outputs.versions }}
       changed: ${{ steps.look.outputs.changed }}
+      held: ${{ steps.look.outputs.held }}
     steps:
       # Everywhere the newest commit and not the one from when this run was asked for: it may have waited for another one.
       - uses: actions/checkout@v5
@@ -48,6 +49,7 @@ jobs:
           } | grep -xE '[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
           release/number.sh rootfs/usr/lib/os-release "$last" > next/number
           { echo build=1; echo "number=$(cat next/number)"; echo "name=$(cat next/name)"; echo "versions<<END"; cat next/versions.txt; echo END
+            if [[ -e next/held ]]; then echo held=1; fi
             # Memo is tested where it is built, with Hale's changes in it.
             echo "changed=$(cut -d' ' -f1 next/changed.txt | grep -vxE 'memo|memo-package' | jq -Rnc '[inputs]')"; } >> "$GITHUB_OUTPUT"
       - if: steps.look.outputs.build
@@ -73,7 +75,11 @@ jobs:
     if: needs.look.outputs.build
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    outputs: { why: "${{ steps.fetch.outputs.why }}", refused: "${{ steps.fetch.outputs.refused }}", alone: "${{ steps.fetch.outputs.alone }}" }
+    outputs:
+      why: ${{ steps.fetch.outputs.why }}
+      waits: ${{ steps.fetch.outputs.waits }}
+      title: ${{ steps.fetch.outputs.title }}
+      alone: ${{ steps.fetch.outputs.alone }}
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.ref_name }}" }
@@ -91,16 +97,12 @@ jobs:
         id: fetch
         run: |
           sudo git config --global --add safe.directory '*'
-          code=0; said=$(sudo release/fetch.sh next/versions.txt /content/src) || code=$?
-          if ((code == 3)) && grep -q '^memo ' next/changed.txt; then
-              # The rest does not wait for Memo.
-              echo "refused=$(awk '$1 == "memo" { print $3 }' next/changed.txt)" >> "$GITHUB_OUTPUT"
-              echo "why=Hale's changes to Memo do not fit the new version: $said. Adapt them in memo-package (make newer-memo) and tag it; until then Hale keeps the Memo it has." >> "$GITHUB_OUTPUT"
-              sed -i '/^memo /d' next/changed.txt
-              if [[ ! -s next/changed.txt ]]; then echo alone=1 >> "$GITHUB_OUTPUT"; echo "::error::The new Memo $said"; exit 1; fi
-              sed -i "s/^memo .*/$(grep '^memo ' release/versions.txt)/" next/versions.txt
-              sudo rm -rf /content/src && sudo release/fetch.sh next/versions.txt /content/src
-          elif ((code)); then echo "::error::$said"; echo "why=$said" | head -1 >> "$GITHUB_OUTPUT"; exit 1; fi
+          code=0; said=$(sudo release/together.sh release/versions.txt next /content/src) || code=$?
+          if ((code)); then echo "::error::$said"; echo "why=$said" | head -1 >> "$GITHUB_OUTPUT"; exit 1; fi
+          if [[ -e next/waits.txt ]]; then
+              for what in waits title why; do echo "$what=$(cat "next/$what.txt")" >> "$GITHUB_OUTPUT"; done
+              if [[ ! -s next/changed.txt ]]; then echo alone=1 >> "$GITHUB_OUTPUT"; echo "::error::$(cat next/title.txt)"; exit 1; fi
+          fi
           number=$(cat next/number)
           sudo sed -i -e "s/^VERSION=.*/VERSION=\"$number\"/" -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Hale $number\"/" /content/src/image/rootfs/usr/lib/os-release
           release/inside.sh next/versions.txt next/changed.txt | sudo install -Dm644 /dev/stdin /content/src/image/rootfs/usr/share/hale/versions.txt
@@ -145,7 +147,7 @@ jobs:
     outputs: { reached: "${{ steps.publish.outcome }}" }
     env:
       NUMBER: ${{ needs.look.outputs.number }}
-      REFUSED: ${{ needs.build.outputs.refused }}
+      WAITS: ${{ needs.build.outputs.waits }}
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.ref_name }}" }
@@ -160,7 +162,7 @@ jobs:
         run: |
           # Line by line: a repository that somebody added in the meantime stays in the list.
           while read -r name tag commit; do
-              if [[ ! $name =~ ^[a-z-]+$ || ( $name == memo && $REFUSED ) ]]; then continue; fi
+              if [[ ! $name =~ ^[a-z-]+$ || " $WAITS " == *" $name "* ]]; then continue; fi
               sed -i "s/^$name .*/$name $tag $commit/" release/versions.txt
           done <<< "$VERSIONS"
           git diff
@@ -175,9 +177,13 @@ jobs:
           umask 077; private=$(mktemp -d); trap 'rm -rf "$private"' EXIT
           printf '%s\n' "$KEY" > "$private/key"; printf '%s' "$PASSPHRASE" > "$private/phrase"
           skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          hale=docker://ghcr.io/hale-linux/hale stays=$NUMBER; [[ $TAG == 45 ]] || stays=$TAG-new
+          if [[ $TAG == 45 ]]; then  # a job that a person runs again may come after a newer release
+              live=$(skopeo inspect --no-tags --retry-times 3 "$hale:45" | jq -r '.Labels["org.opencontainers.image.version"]')
+              [[ $(printf '%s\n' "$live" "$NUMBER" | sort -V | tail -1) == "$NUMBER" ]] || { echo "::error::Hale $live is out already"; exit 1; }
+          fi
           # First under a name that stays, for whoever wants exactly this one again. The computers follow 45, and that name moves
           # to what lies there complete and signed.
-          hale=docker://ghcr.io/hale-linux/hale stays=$NUMBER; [[ $TAG == 45 ]] || stays=$TAG-new
           OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "$hale:$stays"
           skopeo copy -q --retry-times 5 --preserve-digests "$hale:$stays" "$hale:$TAG"
           [[ $(skopeo inspect --no-tags --format '{{.Digest}}' "$hale:$TAG") == "$(skopeo inspect --format '{{.Digest}}' oci:oci:hale)" ]]
@@ -194,16 +200,16 @@ jobs:
       - name: What a person has to know
         if: env.TAG == '45'
         continue-on-error: true     # Hale is out, whatever happens here
-        env: { WHY: "${{ needs.build.outputs.why }}" }
+        env: { WHY: "${{ needs.build.outputs.why }}", TITLE: "${{ needs.build.outputs.title }}", HELD: "${{ needs.look.outputs.held }}" }
         run: |
-          release/tell.sh --done "was not published|is not written down" "Hale $NUMBER is out."
-          # A Memo that waits for new changes goes on waiting until it, or a newer one, is in.
-          memo=$(awk '$1 == "memo" { print $2 }' release/versions.txt)
-          waiting=$(release/tell.sh --open | sed -nE "s/^Memo (v[0-9.]+) does not fit Hale's changes\$/\1/p")
-          for one in $waiting; do
-              if [[ $(printf '%s\n' "$one" "$memo" | sort -V | tail -1) == "$memo" ]]; then release/tell.sh --done "^Memo $one does not fit" "Memo $memo is in Hale $NUMBER."; fi
-          done
-          if [[ $REFUSED ]]; then release/tell.sh "Memo $REFUSED does not fit Hale's changes" "$WHY"; fi
+          release/tell.sh --done "is not written down" "Hale $NUMBER is out."
+          # Built again for Fedora's repairs only, it does not have what was held back, and the issue goes on holding that.
+          if [[ ! $HELD ]]; then release/tell.sh --done "was not published" "Hale $NUMBER is out."; fi
+          if [[ $TITLE ]]; then
+              release/tell.sh "$TITLE" "$WHY"
+              release/tell.sh --done "^Memo .* does not fit Hale's changes" "Tried again: $TITLE" "$TITLE"
+          fi
+          release/arrived.sh release/versions.txt "$NUMBER"
           # Fedora makes its base anew almost every day. When it stops, that version has come to its end, and nothing in it is repaired.
           made=$(skopeo inspect --no-tags --retry-times 3 docker://quay.io/fedora/fedora-bootc:45 | jq -r .Created)
           if (($(date +%s) - $(date -d "$made" +%s) > 30 * 86400)); then
@@ -232,7 +238,7 @@ jobs:
       NUMBER: ${{ needs.look.outputs.number }}
       NAME: ${{ needs.look.outputs.name }}
       WHY: ${{ needs.build.outputs.why }}
-      REFUSED: ${{ needs.build.outputs.refused }}
+      TITLE: ${{ needs.build.outputs.title }}
       ALONE: ${{ needs.build.outputs.alone }}
       REACHED: ${{ needs.publish.outputs.reached }}
       ENDED: ${{ join(needs.*.result, ' ') }}
@@ -249,13 +255,14 @@ jobs:
               release/tell.sh "Hale $NUMBER is out, but it is not written down ($NAME)" \
                   "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, within a day, or the same is built once more under the next number."
           elif [[ $ALONE ]]; then
-              release/tell.sh "Memo $REFUSED does not fit Hale's changes" "$WHY"
+              release/tell.sh "$TITLE" "$WHY"
+              release/tell.sh --done "^Memo .* does not fit Hale's changes" "Tried again: $TITLE" "$TITLE"
           # One download that breaks off must not hold a version back until a person looks, so everything gets a second try. What a
           # person stopped, or what ran out of time, does not: both count as cancelled.
           elif [[ $AGAIN == true || $ENDED == *cancelled* ]] || ! gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag="$TAG" -f anyway="${ANYWAY:-false}" -f again=true; then
-              if [[ $REFUSED ]]; then WHY=; fi    # that was not the reason
+              if [[ $TITLE ]]; then WHY=; fi    # that was not the reason
               if [[ $ENDED == *cancelled* ]]; then WHY="It was stopped, or it ran out of time."; fi
               if [[ $TESTS == failure ]]; then WHY="The tests of a repository failed, see the jobs called Tests of …."; fi
               release/tell.sh "Hale $NUMBER was not published ($NAME)" \
-                  "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.} The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself."
+                  "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.} The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself, together with everything that waits here. So a tag that was a mistake has to be taken away in its repository (git push --delete origin v1.2.3), or a higher one has to come."
           fi

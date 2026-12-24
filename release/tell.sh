@@ -4,17 +4,17 @@
 #
 # usage: tell.sh TITLE BODY           writes one, unless one with this title is open already
 #        tell.sh --open               the titles of the open ones
-#        tell.sh --done PATTERN BODY  closes those whose title matches
+#        tell.sh --done PATTERN BODY [TITLE]   closes those whose title matches, but not TITLE
 # Needs gh, and GITHUB_REPOSITORY.
 set -euo pipefail
 # Only what the line itself wrote counts: anybody may open an issue. gh finds nothing with --app github-actions.
 mine() { gh issue list -R "$GITHUB_REPOSITORY" --author 'github-actions[bot]' --state open --limit 200 --json number,title --jq '.[] | "\(.number) \(.title)"'; }
 case $#:${1:-} in
     1:--open) mine | cut -d' ' -f2- ;;
-    3:--done)
+    [34]:--done)
         open=$(mine)
         while read -r number title; do
-            if [[ $number && $title =~ $2 ]]; then gh issue close "$number" -R "$GITHUB_REPOSITORY" --comment "$3"; fi
+            if [[ $number && $title =~ $2 && $title != "${4:-}" ]]; then gh issue close "$number" -R "$GITHUB_REPOSITORY" --comment "$3"; fi
         done <<< "$open" ;;
     2:*)
         open=$(mine)

@@ -33,10 +33,13 @@ installing, however old it is.
 * Tags with something behind the number, such as `v1.2.3-test`, are ignored, and so is a tag that was moved. A published tag cannot be taken
   back: repair the fault and set a higher one. Whoever deletes a tag that was a mistake writes the right line into `versions.txt` as well.
 * What fails is tried once more. When it fails again nothing is published, and an issue says why; as long as it is open, the same versions
-  are not tried again. Stopping a run by hand leaves such an issue too. The next version that comes out closes it.
-* After a week without a release Hale is built all the same, because every build brings what Fedora has repaired.
-* When Hale's changes do not fit a new Memo, everything else goes on with the Memo before, and an issue names the change. New changes with a
-  tag in `memo-package` bring that Memo along.
+  are not tried again. The next version that comes out closes it.
+* Stopping a run by hand leaves such an issue too. That holds back the tag only until the next one comes in any repository, and then both go
+  out. A tag that was a mistake has to be taken away: `git push --delete origin v1.2.3`, then stop the run.
+* After a week without a release Hale is built all the same, because every build brings what Fedora has repaired. What an issue holds back
+  stays held back.
+* When a new Memo and Hale's changes to it (`memo-package`) do not fit each other, one of them waits, or both. Everything else goes on, and an
+  issue names the change. A newer tag of either is tried again.
 * A person starts it by hand with *Run workflow*. The tag `test` reaches nobody; with it, `main` takes the main branches instead of the
   tags, to see before tagging whether they go together.
 * The clock winds itself up. Should it stand still: `gh workflow run clock.yml -R Hale-Linux/image`. To hold everything back, disable
