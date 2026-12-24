@@ -1,3 +1,6 @@
 ; Hale's root service starts its jobs through systemd and reads what they print. Its pipe travels to systemd over the
 ; system bus, which must be allowed to hold it for a moment; the policy of Fedora does not foresee it for services.
 (allow system_dbusd_t unconfined_service_t (fifo_file (read write)))
+
+; A newer Memo that was fetched takes the place of the one in /usr/lib/memo and has to look like it, also after a relabel.
+(filecon "/var/lib/hale/memo(/.*)?" any (system_u object_r lib_t ((s0) (s0))))
