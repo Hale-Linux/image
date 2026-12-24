@@ -35,6 +35,7 @@ systemd-oomd-defaults
 systemd-resolved
 zram-generator-defaults
 plymouth
+plymouth-plugin-label
 plymouth-plugin-script
 plymouth-scripts
 mesa-dri-drivers

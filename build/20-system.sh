@@ -34,7 +34,7 @@ ln -sfn /usr/lib/systemd/system/graphical.target /etc/systemd/system/default.tar
 # firmware out of the initramfs, which is less than half the size without them.
 splash=text
 if [[ -f /usr/share/plymouth/themes/hale/hale.plymouth ]]; then splash=hale; fi
-printf '[Daemon]\nTheme=%s\nShowDelay=0\nDeviceTimeout=8\nUseSimpledrm=1\n' "$splash" > /usr/share/plymouth/plymouthd.defaults
+printf '[Daemon]\nTheme=%s\nShowDelay=0\nDeviceTimeout=8\nDeviceScale=1\nUseSimpledrm=1\n' "$splash" > /usr/share/plymouth/plymouthd.defaults
 rm -f /etc/plymouth/plymouthd.conf
 
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
