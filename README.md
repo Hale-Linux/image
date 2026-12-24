@@ -33,3 +33,7 @@ installing, however old it is.
 * For a larger step than the last number, raise `VERSION` in `rootfs/usr/lib/os-release`.
 
 `tests/release.sh` tests the scripts in `release/`, without network.
+
+## Licence
+
+GPL-3.0-or-later, see `LICENSE`.
