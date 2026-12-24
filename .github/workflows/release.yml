@@ -9,6 +9,7 @@ on:
     inputs:
       tag: { description: "45 reaches every computer, test nobody", default: "45", required: true }
       anyway: { description: "Build although no tag is new", type: boolean, default: false }
+      main: { description: "For a trial: the main branches instead of the newest tags. Only with the tag test", type: boolean, default: false }
 permissions: { contents: read }
 concurrency: { group: release, cancel-in-progress: false }
 env:
@@ -23,11 +24,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: look
-        env: { ANYWAY: "${{ inputs.anyway }}" }
+        env: { ANYWAY: "${{ inputs.anyway }}", MAIN: "${{ inputs.main }}" }
         run: |
           [[ $TAG =~ ^(45|test)$ ]] || { echo "::error::the tag is 45 or test"; exit 1; }
-          mkdir next
-          release/newest.sh release/versions.txt next/versions.txt | tee next/changed.txt
+          [[ $MAIN != true || $TAG == test ]] || { echo "::error::what has no tag never reaches 45"; exit 1; }
+          mkdir next; if [[ $MAIN == true ]]; then set -- --main; fi
+          release/newest.sh "$@" release/versions.txt next/versions.txt | tee next/changed.txt
           # A failure that a person has not looked at yet: the same versions are not built again and again.
           name=$(sha256sum < next/versions.txt | cut -c1-12)
           if [[ $ANYWAY != true ]]; then
@@ -54,7 +56,10 @@ jobs:
         with: { name: next, path: next }
       - name: Make room
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          # Taking things away needs minutes, and most of these machines have room enough.
+          if (($(df --output=avail -BG / | tail -1 | tr -dc 0-9) < 70)); then
+              sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium
+          fi
           # The scripts of tooling/colab expect a folder in memory; here it is one on the disk.
           sudo mkdir -p /content/ram /content/src && sudo mount --bind /content/ram /content/ram && df -h /
       - name: Fetch the sources
@@ -72,7 +77,9 @@ jobs:
           sudo sed -i -e "s/^VERSION=.*/VERSION=\"$number\"/" -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Hale $number\"/" /content/src/image/rootfs/usr/lib/os-release
           release/notes.sh "$number" /content/src < next/changed.txt > next/notes.md; cat next/notes.md
       - name: Compilers
-        run: sudo bash /content/src/tooling/colab/setup.sh && sudo bash /content/src/tooling/colab/toolchains.sh
+        run: |
+          sudo bash /content/src/tooling/colab/setup.sh && sudo bash /content/src/tooling/colab/toolchains.sh
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf podman > /dev/null  # for the start
       - name: Parts
         run: |
           cd /content/src/tooling
@@ -85,11 +92,10 @@ jobs:
         run: sudo bash /content/src/tooling/colab/build-image.sh
       - name: Start it
         run: |
-          sudo rm -rf /content/ram/* /content/parts /content/src/*/target
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf podman > /dev/null
+          df -h /; if (($(df --output=avail -BG / | tail -1 | tr -dc 0-9) < 25)); then sudo rm -rf /content/ram/* /content/parts /content/src/*/target; fi
           mkdir start; sudo release/start.sh /content/out/oci start
       - if: always()
-        run: sudo cp -r /content/jobs jobs; sudo cp start/start.log jobs/ || true; sudo chmod -R a+rX jobs
+        run: sudo cp -r /content/jobs jobs; sudo cp start/*.log jobs/ || true; sudo chmod -R a+rX jobs
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: logs, path: jobs, retention-days: 7 }
@@ -125,6 +131,8 @@ jobs:
         if: env.TAG == '45'
         run: |
           number=$(cat next/number)
+          # A name that stays, for whoever wants exactly this one again. The computers follow 45.
+          skopeo copy -q --preserve-digests docker://ghcr.io/hale-linux/hale:45 "docker://ghcr.io/hale-linux/hale:$number"
           cp next/versions.txt release/versions.txt
           git config user.name "Hale" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add release/versions.txt && { git diff --cached --quiet || git commit -qm "Write down what Hale $number is made of"; }
