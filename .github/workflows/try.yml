@@ -1,0 +1,89 @@
+# Uses Hale as a person does, in a virtual machine: installs it from a medium, logs in, takes an update in Hale Center. Every
+# step leaves a picture; they are among the artifacts of the run.
+#
+#   update   a medium with an older image installs it without internet, then Hale Center brings the newest one
+#   old      the same medium with internet installs the newest one at once
+#   new      a medium with the newest image, without internet, in English
+name: Try
+on:
+  workflow_dispatch:
+    inputs:
+      older: { description: "The older image, as a digest or tag in the registry", default: "sha256:6a91c67ca408434198e40ac4af697736e5b455f1b646d9f1d51c751d817d7a9a", required: true }
+      day: { description: "The older medium is made of the sources of this moment", default: "2026-12-24T18:50:00Z", required: true }
+      medium: { description: "https address of a finished medium for 'new', instead of building one", default: "" }
+  push: { branches: [try] }
+permissions: { contents: read }
+env:
+  OLDER: ${{ inputs.older || 'sha256:6a91c67ca408434198e40ac4af697736e5b455f1b646d9f1d51c751d817d7a9a' }}
+  DAY: ${{ inputs.day || '2026-12-24T18:50:00Z' }}
+  MEDIUM: ${{ inputs.medium }}
+  HALE: ghcr.io/hale-linux/hale
+
+jobs:
+  try:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix: { what: [update, old, new] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env: { WHAT: "${{ matrix.what }}" }
+    steps:
+      - name: Get ready
+        run: |
+          sudo chmod 666 /dev/kvm
+          git clone -q https://github.com/Hale-Linux/tooling tools
+          if [[ $GITHUB_REF_NAME == try ]]; then git -C tools checkout -q try; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf > /dev/null
+          sudo mkdir -p /usr/share/edk2-ovmf/x64 shots
+          for file in CODE VARS; do sudo ln -s "/usr/share/OVMF/OVMF_${file}_4M.fd" "/usr/share/edk2-ovmf/x64/OVMF_$file.4m.fd"; done
+          sudo chown "$USER" shots
+          make -C tools build
+          newest=$(skopeo inspect "docker://$HALE:45" | jq -r '.Labels["org.opencontainers.image.version"]')
+          { echo "NEWEST=$newest"; echo "WANT=$newest"; if [[ $WHAT == new ]]; then echo "CARRIES=45"; else echo "CARRIES=$OLDER"; fi; } | tee -a "$GITHUB_ENV"
+          df -h / | tail -1; nproc; free -m | sed -n 2p
+      - name: Sources and compilers for the medium
+        if: matrix.what != 'new' || env.MEDIUM == ''
+        run: |
+          # The scripts of tooling/colab expect a folder in memory; here it is one on the disk.
+          sudo mkdir -p /content/ram /content/src && sudo mount --bind /content/ram /content/ram
+          sudo git config --global --add safe.directory '*'
+          for name in iso image brand boot installer tooling; do
+              at=/content/src/$name
+              sudo git clone -q --filter=blob:none "https://github.com/Hale-Linux/$name" "$at"
+              [[ $WHAT == new ]] || sudo git -C "$at" -c advice.detachedHead=false checkout -q "$(sudo git -C "$at" rev-list -1 --before="$DAY" HEAD)"
+              echo "$name $(sudo git -C "$at" log -1 --format='%h %cI %s')"
+          done
+          sudo bash tools/colab/setup.sh && sudo bash tools/colab/toolchains.sh apt rust go
+      - name: Make the medium
+        run: |
+          if [[ $WHAT == new && $MEDIUM ]]; then curl -sSfL --retry 3 -o hale.iso "$MEDIUM"; ls -l hale.iso; exit; fi
+          case $CARRIES in sha256:*) from=$HALE@$CARRIES ;; *) from=$HALE:$CARRIES ;; esac
+          sudo skopeo copy -q "docker://$from" oci:/content/out/oci:hale
+          sudo bash tools/colab/parts.sh brand boot installer tooling
+          sudo bash tools/colab/build-iso.sh --full boot installer tooling
+          sudo mv /content/out/hale-full.iso hale.iso; sudo chown "$USER" hale.iso; ls -l hale.iso
+      - name: Install from it
+        run: |
+          case $WHAT in update) set -- -offline; plan=tr ;; old) set --; plan=tr ;; new) set -- -offline; plan=en ;; esac
+          tools/vm/test-install.sh -m 4096 -i "$PWD/hale.iso" "tools/vm/plans/$plan.json" "$@"
+          rm hale.iso
+      - name: Use it
+        run: |
+          if [[ $WHAT != old ]]; then  # with internet from here on
+              tools/build/hale-vm -n install stop 30
+              tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
+          fi
+          tools/vm/test-update.sh -o shots deniz hale1234 "$WANT" | tee use.log
+          if [[ $WHAT != update ]] && ! grep -q 'runs already' use.log; then echo "::error::the medium did not install $WANT"; exit 1; fi
+          if [[ $WHAT == update ]] && grep -q 'runs already' use.log; then echo "::error::there was nothing to update"; exit 1; fi
+      - if: always()
+        run: |
+          tools/build/hale-vm -n install shot shots/99-at-the-end.png || true
+          timeout 60 tools/build/hale-vm -n install sh -t 40 'journalctl -b --no-pager -o short-monotonic | tail -n 2500 | gzip -9 | base64 -w0' | base64 -d | gunzip > shots/journal.txt || true
+          cp ~/.cache/hale/vm/install/serial.log ~/.cache/hale/vm/install/qemu.log use.log shots/ || true
+          sudo cp -r /content/jobs shots/jobs && sudo chmod -R a+rX shots || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "try-${{ matrix.what }}", path: shots, retention-days: 14 }
