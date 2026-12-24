@@ -8,14 +8,14 @@
 # The release line starts it after every version with the oldest medium that people still have: that one has to go on installing the
 # newest Hale, and what it installs has to go on taking updates. A failure is tried once more, and then it becomes an issue.
 #
-# With the tag "test" it tries, before anybody has it, what a trial of the release line has made: only the case "update", and the
-# installed computer is told to follow that tag instead of 45.
+# With the tag "test" it tries, before anybody has it, what a trial of the release line has made: the medium and the installed computer
+# then look at that tag instead of 45. "english" installs nothing newer and is left out.
 name: Try
 on:
   workflow_dispatch:
     inputs:
       medium: { description: "https address of a medium", default: "https://pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev/hale-0.2.1.iso", required: true }
-      tag: { description: "What the installed computer follows: 45, or test for the result of a trial", default: "45" }
+      tag: { description: "What the medium and the installed computer look at: 45, or test for the result of a trial", default: "45" }
       tell: { description: "Write an issue when it fails", type: boolean, default: false }
       again: { description: "Set by itself, for the second try", type: boolean, default: false }
 permissions: { contents: read }
@@ -28,13 +28,11 @@ jobs:
     name: ${{ matrix.what }}
     strategy:
       fail-fast: false
-      matrix: { what: "${{ fromJSON(inputs.tag == 'test' && '[\"update\"]' || '[\"update\", \"newest\", \"english\"]') }}" }
+      matrix: { what: "${{ fromJSON(inputs.tag == 'test' && '[\"update\", \"newest\"]' || '[\"update\", \"newest\", \"english\"]') }}" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WHAT: "${{ matrix.what }}", TAG: "${{ inputs.tag == 'test' && 'test' || '45' }}" }
     steps:
-      - uses: actions/checkout@v5
-        with: { path: image }
       - name: Get ready
         run: |
           git clone -q https://github.com/Hale-Linux/tooling tools
@@ -59,7 +57,7 @@ jobs:
         run: |
           case $WHAT in update) set -- -offline; plan=tr ;; newest) set --; plan=tr ;; english) set -- -offline; plan=en ;; esac
           sudo chmod 666 /dev/kvm  # not earlier: the packages put it back
-          tools/vm/test-install.sh -m 4096 -i "$PWD/hale.iso" "tools/vm/plans/$plan.json" "$@"
+          tools/vm/test-install.sh -m 4096 -t "$TAG" -i "$PWD/hale.iso" "tools/vm/plans/$plan.json" "$@"
           rm hale.iso
       - name: Use it
         if: env.WHAT != ''
@@ -67,10 +65,6 @@ jobs:
           if [[ $WHAT != newest ]]; then  # with internet from here on
               tools/build/hale-vm -n install stop 30
               tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
-          fi
-          if [[ $TAG != 45 ]]; then
-              for i in $(seq 60); do if tools/build/hale-vm -n install sh -t 20 'systemctl is-active -q greetd' > /dev/null 2>&1; then break; fi; sleep 3; done
-              tools/build/hale-vm -n install sh "echo $(gzip -9 < image/release/follow.sh | base64 -w0) | base64 -d | gunzip > /run/follow && bash /run/follow $TAG"
           fi
           tools/vm/test-update.sh -o shots deniz hale1234 "$WANT" | tee use.log
           if [[ $WHAT != update ]] && ! grep -q 'runs already' use.log; then echo "::error::the medium did not install $WANT"; exit 1; fi
