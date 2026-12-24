@@ -197,8 +197,13 @@ jobs:
         env: { WHY: "${{ needs.build.outputs.why }}" }
         run: |
           release/tell.sh --done "was not published|is not written down" "Hale $NUMBER is out."
-          if [[ $REFUSED ]]; then release/tell.sh "Memo $REFUSED does not fit Hale's changes" "$WHY"
-          else release/tell.sh --done "does not fit Hale's changes" "It is in Hale $NUMBER."; fi
+          # A Memo that waits for new changes goes on waiting until it, or a newer one, is in.
+          memo=$(awk '$1 == "memo" { print $2 }' release/versions.txt)
+          waiting=$(release/tell.sh --open | sed -nE "s/^Memo (v[0-9.]+) does not fit Hale's changes\$/\1/p")
+          for one in $waiting; do
+              if [[ $(printf '%s\n' "$one" "$memo" | sort -V | tail -1) == "$memo" ]]; then release/tell.sh --done "^Memo $one does not fit" "Memo $memo is in Hale $NUMBER."; fi
+          done
+          if [[ $REFUSED ]]; then release/tell.sh "Memo $REFUSED does not fit Hale's changes" "$WHY"; fi
           # Fedora makes its base anew almost every day. When it stops, that version has come to its end, and nothing in it is repaired.
           made=$(skopeo inspect --no-tags --retry-times 3 docker://quay.io/fedora/fedora-bootc:45 | jq -r .Created)
           if (($(date +%s) - $(date -d "$made" +%s) > 30 * 86400)); then
