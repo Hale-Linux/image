@@ -24,6 +24,9 @@ systemctl --global preset-all >/dev/null 2>&1 || true
 # The image already holds the library cache; without this it is made again after every update.
 systemctl mask ldconfig.service >/dev/null
 
+# What Hale's services need beyond Fedora's policy. SELinux itself does not run while building.
+semodule -n -i "$ctx/selinux/hale.cil"
+
 # Links that presets cannot decide: they take the alias of whichever unit comes last.
 login=plasmalogin
 if [[ -x /usr/libexec/hale/hale-greeter ]]; then login=greetd; fi

@@ -1,0 +1,3 @@
+; Hale's root service starts its jobs through systemd and reads what they print. Its pipe travels to systemd over the
+; system bus, which must be allowed to hold it for a moment; the policy of Fedora does not foresee it for services.
+(allow system_dbusd_t unconfined_service_t (fifo_file (read write)))
