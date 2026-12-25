@@ -1,17 +1,17 @@
 # What the published Hale is made of: repository, tag, commit. The workflow release.yml writes it; a tag that is newer
 # than the one here starts the next release. "-" is a repository that has no tag yet.
-tooling v0.2.2 16e0140247ee244d7d8b8bddf272816c57ffc8f6
+tooling v0.2.3 f52dce08afe73934e07448cc544873fa6488373a
 brand v0.2.2 43c1b3506b5cbeddd391526bfcff95330f97bb79
-core v0.2.2 a3020c3deee16568a12ec7e8ff1ab0838ff13489
-desktop v0.2.2 3179920b7485259cc5768fbfadf597165da4b407
-ui v0.2.2 b05c2c1b1cd93d70c920b116b555623dca5dc706
-theme v0.2.2 a740b4914beb95a4442a9b2d144d1b6599125f17
-boot v0.2.2 22a0e3a6145f7fa3704cc423290539b3b77fed16
+core v0.2.3 25292b3ad5578fc30bd723ab5a4fa4f2dcb2774a
+desktop v0.2.3 bc16a04acbc34ce112902c097c7a79dca8c6e6d0
+ui v0.2.3 e5ad5893d15772a53133618ee0e2fbb73514e273
+theme v0.2.3 b5fa694aef53d9fee9b2dc42d0891e3e1bf5643f
+boot v0.2.3 2e38a3bf75c311c5d8a13d82d7cb49233c812691
 terminal v0.2.2 e3f0636fcbec192cb4a643d99413e02799078e05
 center v0.2.2 0b8e00e6a821811d3755350e4d19465d478cb0b0
 guard v0.2.2 379f27e48dbdab88e2f6855525e591ad9e2290d8
-memo-package v0.2.2 ca6d6725b157c48b8bbbdb235e3e1670d203f3ff
+memo-package v0.2.3 0dd1ffc429b42ac63938d501d4dfd321dbfa762b
 design v0.2.2 e880e33ce7dd6db94d912d319f19c393c06272fd
 apps v0.2.2 59b129a3eb26c267c7d1a2928874d37fd92e187d
-image v0.2.2 8a7850ae53ad7ec7e1fbcd2566fb60afdb249ba2
+image v0.2.3 3684b1547f0365d06cafb6784ed3dcfebbc2aae7
 memo v5.3.1 50823be22ba363d31dc6b68a4aaaa8f25bc2fd7f
