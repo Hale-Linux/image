@@ -30,7 +30,7 @@ permissions: { contents: read }
 defaults: { run: { shell: bash } }
 env:
   # Without this file no new Hale comes out any more.
-  MEDIUM: ${{ inputs.medium || 'https://pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev/hale-0.2.1.iso' }}
+  MEDIUM: ${{ inputs.medium || 'https://haledata.memocpp.com/hale-0.2.1.iso' }}
 
 jobs:
   try:
@@ -56,7 +56,10 @@ jobs:
           make -C tools build
       - name: The medium
         run: |
-          curl -sSfL --retry 5 --retry-delay 20 --retry-all-errors -o hale.iso "$MEDIUM"; ls -l hale.iso; sha256sum hale.iso
+          fetch() { curl -sSfL --retry 5 --retry-delay 20 --retry-all-errors -o hale.iso "$1"; }
+          # The name is the owner's, the second address the storage's own: a rule for the whole domain must not stop a release.
+          fetch "$MEDIUM" || fetch "${MEDIUM/haledata.memocpp.com/pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev}"
+          ls -l hale.iso; sha256sum hale.iso
           sudo mkdir /run/medium; sudo mount -o loop,ro hale.iso /run/medium
           version() { skopeo inspect --retry-times 3 "$1" | jq -r '.Labels["org.opencontainers.image.version"]'; }
           carries=$(version oci:/run/medium/images/hale); newest=$(version "docker://ghcr.io/hale-linux/hale:$TAG")
