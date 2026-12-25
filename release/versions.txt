@@ -1,17 +1,17 @@
 # What the published Hale is made of: repository, tag, commit. The workflow release.yml writes it; a tag that is newer
 # than the one here starts the next release. "-" is a repository that has no tag yet.
-tooling v0.2.1 9fe90e52d7ea2cf6db7bc0f2ac382d5eda951fbb
-brand v0.2.1 980ae75a1f6ae9a5a977ee8e6246f06b81730b05
-core v0.2.1 5fd9adfcb828fdc759f9b26a4f82a5648a6031f7
-desktop v0.2.1 1e0a9f1809a55a94a330b33743bf12829034f127
-ui v0.2.1 fefa16bf3fcfef9169d1c89d924ff3f527c633fb
-theme v0.2.1 c95ec069be8455a2cefee3116c32f5f3d0b6b3aa
-boot v0.2.1 7d2fb74ed3f08405a540e9c3835cb037da0c1e8e
-terminal v0.2.1 a378e4c289eeba087c55974a232fc62ec8db7b6e
-center v0.2.1 4cb70318421d003b33f80bccb4c565ab2f4b2f09
-guard v0.2.1 6b2e38822acbb3c757c8eba4cd7fb0bf11459910
-memo-package v0.2.1 0b375104c592e083332efb890fd1effe6c55d12c
-design v0.2.1 789f21537e17e185955c2be269ab604a67edc466
-apps v0.2.1 9c9c0db939d6906eb4b1027eab54c9dda25955a6
-image v0.2.1 82bee62b2afd0444d432d94ecd7a8826d70b8bf8
-memo v5.3.0 7276219cddad265ed84acf38585c61ba66702b4c
+tooling v0.2.2 16e0140247ee244d7d8b8bddf272816c57ffc8f6
+brand v0.2.2 43c1b3506b5cbeddd391526bfcff95330f97bb79
+core v0.2.2 a3020c3deee16568a12ec7e8ff1ab0838ff13489
+desktop v0.2.2 3179920b7485259cc5768fbfadf597165da4b407
+ui v0.2.2 b05c2c1b1cd93d70c920b116b555623dca5dc706
+theme v0.2.2 a740b4914beb95a4442a9b2d144d1b6599125f17
+boot v0.2.2 22a0e3a6145f7fa3704cc423290539b3b77fed16
+terminal v0.2.2 e3f0636fcbec192cb4a643d99413e02799078e05
+center v0.2.2 0b8e00e6a821811d3755350e4d19465d478cb0b0
+guard v0.2.2 379f27e48dbdab88e2f6855525e591ad9e2290d8
+memo-package v0.2.2 ca6d6725b157c48b8bbbdb235e3e1670d203f3ff
+design v0.2.2 e880e33ce7dd6db94d912d319f19c393c06272fd
+apps v0.2.2 59b129a3eb26c267c7d1a2928874d37fd92e187d
+image v0.2.2 8a7850ae53ad7ec7e1fbcd2566fb60afdb249ba2
+memo v5.3.1 50823be22ba363d31dc6b68a4aaaa8f25bc2fd7f
