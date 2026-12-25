@@ -22,7 +22,7 @@ keyboards="al at az ba be br ca ca-multix ch ch-fr cz de de-mac de-neo de-nodead
 check "the start has every keyboard that the installer offers" '
     miss=$(grep -vxFf <(grep -oE "[^/]+\.map" <<<"$start" | sed "s/\.map\$//") <(printf "%s\n" $keyboards)); [[ -z $miss ]] || { echo $miss; false; }'
 check "the login has every keyboard that the installer offers" '
-    cd /usr/share/X11/xkb/symbols || exit 1  # where hale-firstboot looks
+    cd /usr/share/xkeyboard-config-2/symbols 2>/dev/null || cd /usr/share/X11/xkb/symbols || exit 1  # where hale-firstboot looks
     miss=$(grep -vxFf <(ls; grep -so "xkb_symbols \"[^\"]*" * | sed "s/:.*\"/-/") <(printf "%s\n" $keyboards)); [[ -z $miss ]] || { echo $miss; false; }'
 
 # It makes the account of the person.
