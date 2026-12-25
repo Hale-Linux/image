@@ -24,8 +24,8 @@ the same steps for podman.
 **A tag like `v1.2.3` in any repository of Hale, or in Memo, is an update.** `clock.yml` looks every ten minutes. When a tag is new it
 starts `release.yml`. That runs `make check` of every repository with a new tag and builds the image. In a virtual machine the new Hale has
 to start, and the published one has to take it as an update and start again. The image is signed and stored under the next number, which no
-computer follows, and `try.yml` uses it there as a person does: an old medium installs it, and an installed Hale takes it, once in Hale
-Center and once by itself. **Only when all of this went well does the update reach anybody**: the name that computers follow moves to this
+computer follows, and `try.yml` uses it there as a person does: an old medium installs it in four ways, and an installed Hale takes it, once in
+Hale Center and once by itself. **Only when all of this went well does the update reach anybody**: the name that computers follow moves to this
 very image, and the notes are written. All this takes about 35 minutes. Installed computers look every hour; the medium takes the newest
 system while installing, however old it is.
 
@@ -51,9 +51,10 @@ system while installing, however old it is.
 * For a larger step than the last number, raise `VERSION` in `rootfs/usr/lib/os-release`.
 
 `tests/release.sh` tests the scripts in `release/`, without network. `try.yml` uses a finished medium as a person does, in virtual
-machines: it installs without internet and takes the update, in Hale Center and by itself, and it installs with internet. The release line
-calls it with an old medium; by hand it takes the address of any other, and then it also installs in English. It needs ten to fifteen
-minutes. The pictures are among the artifacts of the run.
+machines. It installs without internet and takes the update in Hale Center; it lets the published version take it by itself, with the button
+of the message; and it installs with internet: on an empty disk, through the pages, next to another system and on an encrypted disk. The
+release line calls it with an old medium; by hand it takes the address of any other, and then it also installs in English. It needs ten to
+fifteen minutes. The pictures are among the artifacts of the run.
 
 ## Licence
 

@@ -2,8 +2,12 @@
 # step leaves a picture; they are among the artifacts of the run. Nothing is published.
 #
 #   update   without internet the medium installs the version it carries; then Hale Center brings the newest one
-#   alone    the same, but nobody looks for it: the newest one has to come by itself, with a message
+#   alone    with internet it installs the published version, which most computers have, and nobody looks for the newest one: that has to
+#            come by itself, with a message, and a click on its button has to bring it
 #   newest   with internet the same medium installs the newest version at once
+#   pages    the same through its pages, with the keyboard, an app from Flathub and Memo
+#   beside   the same next to another system, which has to stay as it was and to start from the boot menu of Hale
+#   locked   the same on an encrypted disk, with a passphrase for which a Turkish keyboard has other keys than an American one
 #   english  without internet, in English
 #
 # The release line calls it before a version reaches anybody, with the oldest medium that people still have: that one has to go on
@@ -31,10 +35,10 @@ env:
 jobs:
   try:
     # In words, because an issue names the ones that failed.
-    name: ${{ fromJSON('{"update":"The update in Hale Center","alone":"The update that comes by itself","newest":"The installation with internet","english":"The installation in English"}')[matrix.what] }}
+    name: ${{ fromJSON('{"update":"The update in Hale Center","alone":"The update that comes by itself","newest":"The installation with internet","pages":"The installation through the pages","beside":"The installation next to another system","locked":"The installation on an encrypted disk","english":"The installation in English"}')[matrix.what] }}
     strategy:
       fail-fast: false
-      matrix: { what: "${{ fromJSON(inputs.tag == '45' && '[\"update\", \"alone\", \"newest\", \"english\"]' || '[\"update\", \"alone\", \"newest\"]') }}" }
+      matrix: { what: "${{ fromJSON(inputs.tag == '45' && '[\"update\", \"alone\", \"newest\", \"pages\", \"beside\", \"locked\", \"english\"]' || '[\"update\", \"alone\", \"newest\", \"pages\", \"beside\", \"locked\"]') }}" }
     runs-on: ubuntu-24.04
     timeout-minutes: 50  # when no update comes by itself, that shows after half an hour of waiting
     env: { WHAT: "${{ matrix.what }}", TAG: "${{ inputs.tag }}" }
@@ -46,6 +50,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools > /dev/null
           sudo mkdir -p /usr/share/edk2-ovmf/x64 && mkdir shots
           for file in CODE VARS; do sudo ln -s "/usr/share/OVMF/OVMF_${file}_4M.fd" "/usr/share/edk2-ovmf/x64/OVMF_$file.4m.fd"; done
+          # With Secure Boot, and the keys of Microsoft that computers have.
+          sudo ln -s /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/edk2-ovmf/x64/OVMF_CODE.secboot.4m.fd
+          mkdir -p ~/.cache/hale && cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd ~/.cache/hale/secure-vars.fd
           make -C tools build
       - name: The medium
         run: |
@@ -54,10 +61,12 @@ jobs:
           version() { skopeo inspect --retry-times 3 "$1" | jq -r '.Labels["org.opencontainers.image.version"]'; }
           carries=$(version oci:/run/medium/images/hale); newest=$(version "docker://ghcr.io/hale-linux/hale:$TAG")
           sudo umount /run/medium
-          echo "it carries $carries, the newest is $newest"
+          published=$(version docker://ghcr.io/hale-linux/hale:45); from=$carries
+          if [[ $WHAT == alone && $published != "$newest" ]]; then from=$published; echo "PUBLISHED=1" >> "$GITHUB_ENV"; fi
+          echo "it carries $carries, published is $published, the newest is $newest"
           want=$newest; if [[ $WHAT == english ]]; then want=$carries; fi
-          { echo "CARRIES=$carries"; echo "WANT=$want"; } >> "$GITHUB_ENV"
-          if [[ $WHAT == @(update|alone) && $carries == "$newest" ]]; then
+          echo "WANT=$want" >> "$GITHUB_ENV"
+          if [[ $WHAT == @(update|alone) && $from == "$newest" ]]; then
               # Before a release that must not look like a trial that went well.
               if [[ $TAG != 45 ]]; then echo "::error::The medium carries $newest itself: there is no update to try."; exit 1; fi
               echo "::notice::It carries the newest version: there is no update to try."; echo "WHAT=" >> "$GITHUB_ENV"
@@ -65,17 +74,32 @@ jobs:
       - name: Install from it
         if: env.WHAT != ''
         run: |
-          case $WHAT in update | alone) set -- -offline; plan=tr ;; newest) set --; plan=tr ;; english) set -- -offline; plan=en ;; esac
+          plans=tools/vm/plans
+          case $WHAT in
+              update) set -- $plans/tr.json -offline -secureboot ;;
+              alone) if [[ ${PUBLISHED:-} ]]; then set -- -t 45 -f "$TAG" $plans/tr.json; else set -- $plans/tr.json -offline; fi ;;
+              newest) set -- $plans/tr.json -bios ;;
+              pages) set -- -secureboot ;;
+              beside)
+                  sudo tools/colab/windows-parts.sh "$PWD/files/dual"
+                  tools/build/hale-registry -files files &> /dev/null &  # silent: GitHub waits for its output, the boot menu does not
+                  set -- -p tools/vm/windows-disk.sh $plans/beside.json ;;
+              locked) set -- $plans/locked.json ;;
+              english) set -- $plans/en.json -offline ;;
+          esac
           sudo chmod 666 /dev/kvm  # not earlier: the packages put it back
-          tools/vm/test-install.sh -m 4096 -t "$TAG" -i "$PWD/hale.iso" "tools/vm/plans/$plan.json" "$@"
+          if [[ $WHAT == pages ]]; then tools/vm/test-pages.sh -m 4096 -t "$TAG" -o shots -i "$PWD/hale.iso" "$@"
+          else tools/vm/test-install.sh -m 4096 -t "$TAG" -i "$PWD/hale.iso" "$@"; fi
           rm hale.iso
       - name: Use it
         if: env.WHAT != ''
         run: |
-          if [[ $WHAT != newest ]]; then  # with internet from here on
+          if [[ $WHAT == @(update|alone|english) ]]; then  # with internet from here on
               tools/build/hale-vm -n install stop 30
-              tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
+              set --; if [[ $WHAT == update ]]; then set -- -secureboot; fi
+              tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2 "$@"
           fi
+          person=deniz; if [[ $WHAT == pages ]]; then person=isil; fi
           set --; if [[ $WHAT == alone ]]; then
               set -- -a
               # A computer looks 5 to 15 minutes after its start, so that not all of them come at once. A release does not wait for that.
@@ -83,7 +107,7 @@ jobs:
                   printf "[Timer]\nOnBootSec=2min\nRandomizedDelaySec=0\nAccuracySec=1s\n" > /run/systemd/system/hale-update.timer.d/soon.conf
                   systemctl daemon-reload; systemctl restart hale-update.timer'
           fi
-          tools/vm/test-update.sh "$@" -o shots deniz hale1234 "$WANT" | tee use.log
+          tools/vm/test-update.sh "$@" -o shots $person hale1234 "$WANT" | tee use.log
           if grep -q 'runs already' use.log; then
               if [[ $WHAT == @(update|alone) ]]; then echo "::error::there was nothing to update"; exit 1; fi
           elif [[ $WHAT != @(update|alone) ]]; then
