@@ -43,7 +43,7 @@ check "updates need a signature once there is a key" '
 check "a fetched Memo is labelled like the one of the image" '[[ $(matchpathcon -n /var/lib/hale/memo/1/memo-backend) == "$(matchpathcon -n /usr/lib/memo/memo-backend)" ]]'
 check "new instructions of KDE for the settings of people are carried out" '
     unit=/usr/lib/systemd/user/plasma-core.target.wants/hale-instructions.service
-    [[ -n ${HALE_INCOMPLETE:-} && ! -e $unit ]] || { [[ -e $unit && -x /usr/libexec/kf6/kconf_update && -x /usr/bin/gdbus ]] || exit 1
+    [[ -n ${HALE_INCOMPLETE:-} && ! -e $unit ]] || { [[ -e $unit && -x /usr/libexec/kf6/kconf_update && -x /usr/bin/gdbus && -d /usr/share/kconf_update ]] || exit 1
     for u in plasma-core.target $(sed -n "s/^\(After\|Before\)=//p" $unit); do [[ -e /usr/lib/systemd/user/$u ]] || { echo "$u"; exit 1; }; done; }'
 check "programs cannot write to keyboards" 'grep -q "ID_INPUT_KEYBOARD.*TAG-=\"uaccess\"" /usr/lib/udev/rules.d/71-hale-seat.rules && [[ -s /usr/lib/udev/rules.d/73-seat-late.rules ]]'
 check "the programs of KDE speak Turkish" '[[ -s /usr/share/qt6/translations/qtbase_tr.qm ]]'
