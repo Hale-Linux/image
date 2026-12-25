@@ -13,6 +13,7 @@ Installed computers follow this image and update as a whole, with a way back.
 | `build/` | the four steps: packages, system, initramfs, finish |
 | `release/` | how a tag becomes an update, see below |
 | `tests/image.sh` | checks that must pass before an image is published |
+| `tests/media.sh` | a part of them: what installation media rely on, which nobody can repair any more |
 
 The desktop, the theme, the services and the assistant come from their own repositories; each one is
 added as the result of its `make install`. `build-image.sh` in

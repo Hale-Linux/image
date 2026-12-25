@@ -72,4 +72,6 @@ for unit in /usr/lib/systemd/system/hale*.{service,socket,timer} /usr/lib/system
     out=$(systemd-analyze $kind --man=no --recursive-errors=no verify "$unit" 2>&1 | grep -F "$(basename "$unit")" || true)
     check "$(basename "$unit") is valid" '[[ -z $out ]] || { echo "$out"; false; }'
 done
+# No medium installs a test image that lacks some of the parts. And a slip in that file would leave out all that comes after it.
+[[ -n ${HALE_INCOMPLETE:-} ]] || . "$(dirname "$0")/media.sh" || fail "tests/media.sh is read to its end"
 echo; if ((bad)); then echo "$bad checks failed"; exit 1; fi; echo "all checks passed"
