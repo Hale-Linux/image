@@ -110,6 +110,30 @@ is "after 0.2.9" "$("$here/number.sh" "$work/os" 0.2.9)" 0.2.10
 printf 'VERSION="0.3"\n' > "$work/os"
 is "raised by hand" "$("$here/number.sh" "$work/os" 0.2.10)" 0.3
 
+# Stands in for the registry: a file for each name, with the digest of the image and the number that it calls itself.
+mkdir "$work/names"; cat > "$work/bin/skopeo" <<X
+#!/bin/bash
+cd "$work/names"; to=\${!#}
+case \$1 in
+    inspect) read -r digest number < "\${to##*:}"; echo "{\"Digest\": \"\$digest\", \"Labels\": {\"org.opencontainers.image.version\": \"\$number\"}}" ;;
+    copy) from=\${*: -2:1}; image=\$(grep -hF "\${from#*@} " * | head -1); echo "\$image" > "\${to##*:}"; [[ ! -e ../silent ]] || chmod -x "\$0" ;;
+esac
+X
+chmod +x "$work/bin/skopeo"
+move() { local code=0; "$here/move.sh" "$@" > "$work/said" 2>&1 || code=$?; echo "$code $(cut -d' ' -f1-6 "$work/said") | $(cat "$work/names/45" "$work/names/test" | xargs)"; }
+names() { echo "$1" > "$work/names/45"; echo "$2" > "$work/names/0.2.10"; echo "$2" > "$work/names/test-new"; echo "sha256:t 0.2.9" > "$work/names/test"; }
+names "sha256:a 0.2.9" "sha256:b 0.2.10"
+is "a number that is free" "$(move 0.2.10 sha256:c)" "0  | sha256:a 0.2.9 sha256:t 0.2.9"
+is "what was tried reaches the computers" "$(move 0.2.10 sha256:b 45)" "0 hale:45 is hale:0.2.10 now, sha256:b | sha256:b 0.2.10 sha256:t 0.2.9"
+is "once more, when only the rest had failed" "$(move 0.2.10 sha256:b 45)" "0 hale:45 is hale:0.2.10 now, sha256:b | sha256:b 0.2.10 sha256:t 0.2.9"
+is "never an older one" "$(move 0.2.9 sha256:a 45)" "1 ::error::Hale 0.2.10 is out already | sha256:b 0.2.10 sha256:t 0.2.9"
+is "nor another one with the number that is out" "$(move 0.2.10 sha256:c)" "1 ::error::Hale 0.2.10 is out already | sha256:b 0.2.10 sha256:t 0.2.9"
+names "sha256:a 0.2.9" "sha256:b 0.2.10"
+is "nor one whose name another run has taken" "$(move 0.2.10 sha256:c 45)" "1 ::error::hale:0.2.10 is another image by now, | sha256:a 0.2.9 sha256:t 0.2.9"
+is "a trial reaches nobody" "$(move test-new sha256:b test)" "0 hale:test is hale:test-new now, sha256:b | sha256:a 0.2.9 sha256:b 0.2.10"
+touch "$work/silent"
+is "what is out counts as out, also when the registry answers no more" "$(move 0.2.10 sha256:b 45)" "0 hale:45 is hale:0.2.10 now, sha256:b | sha256:b 0.2.10 sha256:b 0.2.10"
+
 mkdir "$work/git/memo-package/patches"
 git clone -q "$work/git/memo" "$work/copy"; echo hale > "$work/copy/hale"; git -C "$work/copy" add -A; git -C "$work/copy" commit -qm "For Hale"
 git -C "$work/copy" format-patch -q -1 -o "$work/git/memo-package/patches"; change memo-package two "A patch"

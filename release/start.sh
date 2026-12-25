@@ -1,6 +1,6 @@
 #!/bin/bash
-# Does the image start, and does it arrive as an update? The last check before every installed computer gets it: a disk file is
-# installed and started in a virtual machine. Needs root, KVM, podman, qemu and OVMF, as on the machines of GitHub.
+# Does the image start, and does it arrive as an update? Nobody logs in here, that is for try.yml: a disk file is installed and
+# started in a virtual machine. Needs root, KVM, podman, qemu and OVMF, as on the machines of GitHub.
 #
 # usage: start.sh OCI-LAYOUT WORK-FOLDER [OLDER]
 #   Without OLDER the image itself is installed. It has to start, and to be able to look for its own next version.

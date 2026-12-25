@@ -1,9 +1,11 @@
 # A new tag like v1.2.3 in any repository of Hale, or in Memo, becomes an update for every installed Hale.
 #
-# clock.yml looks for one every ten minutes and starts this: run the tests of what changed, fetch, build, start the new system and
-# let the published one take it as an update, sign, publish, write the release. What fails is tried once more; then it becomes an
-# issue here and is not tried again before that issue is closed or a newer tag comes. After a week without a tag it builds once more,
-# for what Fedora has repaired.
+# clock.yml looks for one every ten minutes and starts this: run the tests of what changed, fetch, build, start the new system, sign it
+# and put it into the registry under its number, which no computer follows. There try.yml uses it as a person does, from an old medium.
+# Only when all of that went well does the tag 45, which every computer follows, move to exactly this image.
+#
+# What fails is tried once more; then it becomes an issue here and is not tried again before that issue is closed or a newer tag comes.
+# After a week without a tag it builds once more, for what Fedora has repaired. With the tag "test" all goes the same way, for nobody.
 name: Release
 on:
   workflow_dispatch:
@@ -125,7 +127,6 @@ jobs:
         run: |
           df -h /; if (($(df --output=avail -BG / | tail -1 | tr -dc 0-9) < 25)); then sudo rm -rf /content/ram/* /content/parts /content/src/*/target; fi
           mkdir start; sudo release/start.sh /content/out/oci start
-          sudo release/start.sh /content/out/oci start ghcr.io/hale-linux/hale:45
       - if: always()
         run: sudo cp -r /content/jobs jobs; sudo cp start/*.log jobs/ || true; sudo chmod -R a+rX jobs
       - if: always()
@@ -136,27 +137,89 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: notes, path: next/notes.md, retention-days: 7 }
 
-  publish:
-    needs: [look, build, check]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.check.result == 'success' || needs.check.result == 'skipped') }}
+  # Most computers have the published Hale: that one has to take this one as an update and start again. It needs minutes, so it runs
+  # beside the rest.
+  update:
+    name: The update from the published Hale
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: oci, path: oci }
+      - run: |
+          if (($(df --output=avail -BG / | tail -1 | tr -dc 0-9) < 25)); then sudo rm -rf /usr/local/lib/android /usr/share/dotnet; fi
+          sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf podman > /dev/null
+          mkdir start; sudo release/start.sh oci start ghcr.io/hale-linux/hale:45
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: logs-update, path: start/*.log, retention-days: 7 }
+
+  # The only job that sees the key. In the job "build" runs code from everywhere, so nothing it left behind is executed here: the image
+  # is only signed, with the script at the commit that the job "look" has named.
+  sign:
+    needs: [look, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     environment: release
+    permissions: { contents: read, packages: write }
+    outputs: { name: "${{ steps.sign.outputs.name }}", digest: "${{ steps.sign.outputs.digest }}" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: oci, path: oci }
+      - name: Sign it and store it
+        id: sign
+        env:
+          KEY: ${{ secrets.HALE_SIGNING_KEY }}
+          PASSPHRASE: ${{ secrets.HALE_SIGNING_PASSPHRASE }}
+          NUMBER: ${{ needs.look.outputs.number }}
+          VERSIONS: ${{ needs.look.outputs.versions }}
+        run: |
+          tooling=$(awk '$1 == "tooling" { print $3 }' <<< "$VERSIONS")
+          git init -q tooling && git -C tooling fetch -q --depth 1 https://github.com/Hale-Linux/tooling "$tooling" && git -C tooling checkout -q FETCH_HEAD
+          # The name stays, for whoever wants exactly this one again. When its trial fails, the next attempt at this number takes it over.
+          name=$NUMBER; [[ $TAG == 45 ]] || name=$TAG-new
+          digest=$(skopeo inspect --format '{{.Digest}}' oci:oci:hale)
+          release/move.sh "$name" "$digest"
+          umask 077; private=$(mktemp -d); trap 'rm -rf "$private"' EXIT
+          printf '%s\n' "$KEY" > "$private/key"; printf '%s' "$PASSPHRASE" > "$private/phrase"
+          skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "docker://ghcr.io/hale-linux/hale:$name"
+          { echo "name=$name"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+
+  # Before anybody has it: an old medium installs it, and what that medium had installed before takes it as an update.
+  try:
+    needs: sign
+    uses: ./.github/workflows/try.yml
+    with: { tag: "${{ needs.sign.outputs.name }}" }
+
+  # A machine of GitHub can be slow, a download can break off. So it counts only when it goes wrong a second time, on other machines.
+  try-again:
+    needs: [sign, try]
+    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.try.result != 'success' }}
+    uses: ./.github/workflows/try.yml
+    with: { tag: "${{ needs.sign.outputs.name }}", suffix: "-again" }
+
+  publish:
+    needs: [look, check, build, update, sign, try, try-again]
+    if: ${{ !cancelled() && (needs.check.result == 'success' || needs.check.result == 'skipped') && needs.update.result == 'success' && (needs.try.result == 'success' || needs.try-again.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     concurrency: publish
     permissions: { contents: write, packages: write, issues: write }
-    outputs: { reached: "${{ steps.publish.outcome }}" }
+    outputs: { reached: "${{ steps.move.outcome }}" }
     env:
       NUMBER: ${{ needs.look.outputs.number }}
       WAITS: ${{ needs.build.outputs.waits }}
     steps:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.ref_name }}" }
-      # In the job "build" runs code from everywhere, so nothing it left behind is executed here, where the key is: what is
-      # taken from where was said by the job "look", and the image is only signed.
       - uses: actions/download-artifact@v4
         with: { name: notes, path: next }
-      - uses: actions/download-artifact@v4
-        with: { name: oci, path: oci }
       - name: What it is made of
         env: { VERSIONS: "${{ needs.look.outputs.versions }}" }
         run: |
@@ -166,27 +229,12 @@ jobs:
               sed -i "s/^$name .*/$name $tag $commit/" release/versions.txt
           done <<< "$VERSIONS"
           git diff
-      - name: Sign and publish
-        id: publish
-        env:
-          KEY: ${{ secrets.HALE_SIGNING_KEY }}
-          PASSPHRASE: ${{ secrets.HALE_SIGNING_PASSPHRASE }}
+      - name: Let the computers have it
+        id: move
+        env: { NAME: "${{ needs.sign.outputs.name }}", DIGEST: "${{ needs.sign.outputs.digest }}" }
         run: |
-          tooling=$(awk '$1 == "tooling" { print $3 }' release/versions.txt)
-          git init -q tooling && git -C tooling fetch -q --depth 1 https://github.com/Hale-Linux/tooling "$tooling" && git -C tooling checkout -q FETCH_HEAD
-          umask 077; private=$(mktemp -d); trap 'rm -rf "$private"' EXIT
-          printf '%s\n' "$KEY" > "$private/key"; printf '%s' "$PASSPHRASE" > "$private/phrase"
           skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
-          hale=docker://ghcr.io/hale-linux/hale stays=$NUMBER; [[ $TAG == 45 ]] || stays=$TAG-new
-          if [[ $TAG == 45 ]]; then  # a job that a person runs again may come after a newer release
-              live=$(skopeo inspect --no-tags --retry-times 3 "$hale:45" | jq -r '.Labels["org.opencontainers.image.version"]')
-              [[ $(printf '%s\n' "$live" "$NUMBER" | sort -V | tail -1) == "$NUMBER" ]] || { echo "::error::Hale $live is out already"; exit 1; }
-          fi
-          # First under a name that stays, for whoever wants exactly this one again. The computers follow 45, and that name moves
-          # to what lies there complete and signed.
-          OCI=$PWD/oci RULES=$PWD/signing bash tooling/colab/publish-image.sh "$private/key" "$private/phrase" "$hale:$stays"
-          skopeo copy -q --retry-times 5 --preserve-digests "$hale:$stays" "$hale:$TAG"
-          [[ $(skopeo inspect --no-tags --format '{{.Digest}}' "$hale:$TAG") == "$(skopeo inspect --format '{{.Digest}}' oci:oci:hale)" ]]
+          release/move.sh "$NAME" "$DIGEST" "$TAG"
       - name: Write it down
         if: env.TAG == '45'
         run: |
@@ -217,18 +265,8 @@ jobs:
                   "Its base image is of $made. Hale has to move to the next Fedora; the tag 45 of Hale stays, installed computers follow it."
           fi
 
-  # Whoever has an old medium gets this version too, while installing or as an update.
-  try:
-    needs: publish
-    if: ${{ needs.publish.result == 'success' && inputs.tag == '45' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: { actions: write }
-    steps:
-      - run: gh workflow run try.yml -R "$GITHUB_REPOSITORY" -f tell=true
-
   failed:
-    needs: [look, build, check, publish]
+    needs: [look, check, build, update, sign, try, try-again, publish]
     # Also when a person stopped it: without an issue the clock would start the same again.
     if: ${{ always() && needs.look.outputs.build && needs.publish.result != 'success' }}
     runs-on: ubuntu-24.04
@@ -242,7 +280,7 @@ jobs:
       ALONE: ${{ needs.build.outputs.alone }}
       REACHED: ${{ needs.publish.outputs.reached }}
       ENDED: ${{ join(needs.*.result, ' ') }}
-      TESTS: ${{ needs.check.result }}
+      TRIAL: ${{ needs.try-again.result }}
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       ANYWAY: ${{ inputs.anyway }}
       AGAIN: ${{ inputs.again }}
@@ -253,16 +291,19 @@ jobs:
         run: |
           if [[ $REACHED == success ]]; then
               release/tell.sh "Hale $NUMBER is out, but it is not written down ($NAME)" \
-                  "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, within a day, or the same is built once more under the next number."
+                  "Every computer gets it; only the last step failed: $RUN. Do not close this before \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` has gone through, within a week, or the same is built once more under the next number."
           elif [[ $ALONE ]]; then
               release/tell.sh "$TITLE" "$WHY"
               release/tell.sh --done "^Memo .* does not fit Hale's changes" "Tried again: $TITLE" "$TITLE"
           # One download that breaks off must not hold a version back until a person looks, so everything gets a second try. What a
-          # person stopped, or what ran out of time, does not: both count as cancelled.
-          elif [[ $AGAIN == true || $ENDED == *cancelled* ]] || ! gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag="$TAG" -f anyway="${ANYWAY:-false}" -f again=true; then
+          # person stopped, or what ran out of time, does not: both count as cancelled. The trial has had its second one.
+          elif [[ $AGAIN == true || $TRIAL == failure || $ENDED == *cancelled* ]] || ! gh workflow run release.yml -R "$GITHUB_REPOSITORY" -f tag="$TAG" -f anyway="${ANYWAY:-false}" -f again=true; then
               if [[ $TITLE ]]; then WHY=; fi    # that was not the reason
               if [[ $ENDED == *cancelled* ]]; then WHY="It was stopped, or it ran out of time."; fi
-              if [[ $TESTS == failure ]]; then WHY="The tests of a repository failed, see the jobs called Tests of …."; fi
+              if [[ $TRIAL == failure ]]; then WHY="The new Hale was tried twice, the way a person uses it. The pictures of every step are among the artifacts of the run, as try-…. If the reason lies outside of Hale, \`gh run rerun $GITHUB_RUN_ID --failed -R $GITHUB_REPOSITORY\` tries this very image once more, within a week."; fi
+              # The jobs, each with the step at which it ended. The first trial does not count, only the second one.
+              failed=$(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json jobs --jq '[.jobs[] | select(.conclusion == "failure" and (.name | startswith("try / ") | not)) |
+                  (.name | ltrimstr("try-again / ")) + ([.steps[] | select(.conclusion == "failure").name | select(startswith("Run ") | not) | " (\(.))"] | first // "")] | join(", ")') || true
               release/tell.sh "Hale $NUMBER was not published ($NAME)" \
-                  "Nothing reached the installed computers. ${WHY:-What went wrong is in the log.} The run: $RUN. Closing this issue tries the same again; a newer tag is tried by itself, together with everything that waits here. So a tag that was a mistake has to be taken away in its repository (git push --delete origin v1.2.3), or a higher one has to come."
+                  "Nothing reached the installed computers. ${failed:+What did not work: $failed. }${WHY:+$WHY }The run: $RUN. Closing this issue builds the same again; a newer tag is tried by itself, together with everything that waits here. So a tag that was a mistake has to be taken away in its repository (git push --delete origin v1.2.3), or a higher one has to come."
           fi

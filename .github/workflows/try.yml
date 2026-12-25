@@ -6,33 +6,38 @@
 #   newest   with internet the same medium installs the newest version at once
 #   english  without internet, in English
 #
-# The release line starts it after every version with the oldest medium that people still have: that one has to go on installing the
-# newest Hale, and what it installs has to go on taking updates. A failure is tried once more, and then it becomes an issue.
+# The release line calls it before a version reaches anybody, with the oldest medium that people still have: that one has to go on
+# installing the newest Hale, and what it installs has to go on taking updates. The medium and the installed computer then look at the
+# name that the new image has in the registry, such as 0.2.3, instead of 45.
 #
-# With the tag "test" it tries, before anybody has it, what a trial of the release line has made: the medium and the installed computer
-# then look at that tag instead of 45. "english" installs nothing newer and is left out.
+# By hand it does the same with what is published, with the result of the last trial of the line (the tag "test"), or with another
+# medium. "english" installs nothing newer, so it is left out unless the published version is meant.
 name: Try
 on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+      suffix: { description: "Put behind the names of the pictures, for a second try", type: string, default: "" }
   workflow_dispatch:
     inputs:
-      medium: { description: "https address of a medium", default: "https://pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev/hale-0.2.1.iso", required: true }
-      tag: { description: "What the medium and the installed computer look at: 45, or test for the result of a trial", default: "45" }
-      tell: { description: "Write an issue when it fails", type: boolean, default: false }
-      again: { description: "Set by itself, for the second try", type: boolean, default: false }
+      medium: { description: "https address of another medium than the one with which every release is tried" }
+      tag: { description: "What the medium and the installed computer look at: 45, test for the result of a trial, or a number", default: "45", required: true }
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
 env:
+  # Without this file no new Hale comes out any more.
   MEDIUM: ${{ inputs.medium || 'https://pub-9fe0b9f8fe914821bce89027b3e02a00.r2.dev/hale-0.2.1.iso' }}
 
 jobs:
   try:
-    name: ${{ matrix.what }}
+    # In words, because an issue names the ones that failed.
+    name: ${{ fromJSON('{"update":"The update in Hale Center","alone":"The update that comes by itself","newest":"The installation with internet","english":"The installation in English"}')[matrix.what] }}
     strategy:
       fail-fast: false
-      matrix: { what: "${{ fromJSON(inputs.tag == 'test' && '[\"update\", \"alone\", \"newest\"]' || '[\"update\", \"alone\", \"newest\", \"english\"]') }}" }
+      matrix: { what: "${{ fromJSON(inputs.tag == '45' && '[\"update\", \"alone\", \"newest\", \"english\"]' || '[\"update\", \"alone\", \"newest\"]') }}" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env: { WHAT: "${{ matrix.what }}", TAG: "${{ inputs.tag == 'test' && 'test' || '45' }}" }
+    timeout-minutes: 50  # when no update comes by itself, that shows after half an hour of waiting
+    env: { WHAT: "${{ matrix.what }}", TAG: "${{ inputs.tag }}" }
     steps:
       - name: Get ready
         run: |
@@ -44,15 +49,19 @@ jobs:
           make -C tools build
       - name: The medium
         run: |
-          curl -sSfL --retry 3 -o hale.iso "$MEDIUM"; ls -l hale.iso; sha256sum hale.iso
+          curl -sSfL --retry 5 --retry-delay 20 --retry-all-errors -o hale.iso "$MEDIUM"; ls -l hale.iso; sha256sum hale.iso
           sudo mkdir /run/medium; sudo mount -o loop,ro hale.iso /run/medium
-          version() { skopeo inspect "$1" | jq -r '.Labels["org.opencontainers.image.version"]'; }
+          version() { skopeo inspect --retry-times 3 "$1" | jq -r '.Labels["org.opencontainers.image.version"]'; }
           carries=$(version oci:/run/medium/images/hale); newest=$(version "docker://ghcr.io/hale-linux/hale:$TAG")
           sudo umount /run/medium
           echo "it carries $carries, the newest is $newest"
           want=$newest; if [[ $WHAT == english ]]; then want=$carries; fi
           { echo "CARRIES=$carries"; echo "WANT=$want"; } >> "$GITHUB_ENV"
-          if [[ $WHAT == @(update|alone) && $carries == "$newest" ]]; then echo "::notice::It carries the newest version: there is no update to try."; echo "WHAT=" >> "$GITHUB_ENV"; fi
+          if [[ $WHAT == @(update|alone) && $carries == "$newest" ]]; then
+              # Before a release that must not look like a trial that went well.
+              if [[ $TAG != 45 ]]; then echo "::error::The medium carries $newest itself: there is no update to try."; exit 1; fi
+              echo "::notice::It carries the newest version: there is no update to try."; echo "WHAT=" >> "$GITHUB_ENV"
+          fi
       - name: Install from it
         if: env.WHAT != ''
         run: |
@@ -67,7 +76,13 @@ jobs:
               tools/build/hale-vm -n install stop 30
               tools/build/hale-vm -n install start -mem 4096 -cpus 4 -disk ~/.cache/hale/vm/install.qcow2
           fi
-          set --; if [[ $WHAT == alone ]]; then set -- -a; fi
+          set --; if [[ $WHAT == alone ]]; then
+              set -- -a
+              # A computer looks 5 to 15 minutes after its start, so that not all of them come at once. A release does not wait for that.
+              tools/build/hale-vm -n install sh -t 120 'mkdir -p /run/systemd/system/hale-update.timer.d
+                  printf "[Timer]\nOnBootSec=2min\nRandomizedDelaySec=0\nAccuracySec=1s\n" > /run/systemd/system/hale-update.timer.d/soon.conf
+                  systemctl daemon-reload; systemctl restart hale-update.timer'
+          fi
           tools/vm/test-update.sh "$@" -o shots deniz hale1234 "$WANT" | tee use.log
           if grep -q 'runs already' use.log; then
               if [[ $WHAT == @(update|alone) ]]; then echo "::error::there was nothing to update"; exit 1; fi
@@ -83,22 +98,4 @@ jobs:
           cp ~/.cache/hale/vm/install/serial.log ~/.cache/hale/vm/install/qemu.log use.log shots/ || true
       - if: always() && env.WHAT != ''
         uses: actions/upload-artifact@v4
-        with: { name: "try-${{ matrix.what }}", path: shots, retention-days: 14 }
-
-  tell:
-    needs: try
-    if: ${{ !cancelled() && inputs.tell }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: { contents: read, issues: write, actions: write }
-    env:
-      GH_TOKEN: ${{ github.token }}
-      WENT: ${{ needs.try.result }}
-      AGAIN: ${{ inputs.again }}
-      TITLE: An old medium and the newest Hale do not go together
-    steps:
-      - uses: actions/checkout@v5
-      - run: |
-          if [[ $WENT == success ]]; then release/tell.sh --done "$TITLE" "They do again."; exit 0; fi
-          if [[ $AGAIN != true ]] && gh workflow run try.yml -R "$GITHUB_REPOSITORY" -f medium="$MEDIUM" -f tell=true -f again=true; then exit 0; fi
-          release/tell.sh "$TITLE" "Computers have the newest version already. Whoever installs from $MEDIUM now, or takes the update after it, may have trouble: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The pictures are among its artifacts."
+        with: { name: "try-${{ matrix.what }}${{ inputs.suffix }}", path: shots, retention-days: 14 }

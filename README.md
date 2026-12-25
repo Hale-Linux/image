@@ -23,32 +23,37 @@ the same steps for podman.
 
 **A tag like `v1.2.3` in any repository of Hale, or in Memo, is an update.** `clock.yml` looks every ten minutes. When a tag is new it
 starts `release.yml`. That runs `make check` of every repository with a new tag and builds the image. In a virtual machine the new Hale has
-to start, and the published one has to take it as an update and start again. Then it signs the image and publishes it with the next number
-and its notes. All this takes a little less than an hour. Installed computers look every hour; the medium takes the newest system while
-installing, however old it is.
+to start, and the published one has to take it as an update and start again. The image is signed and stored under the next number, which no
+computer follows, and `try.yml` uses it there as a person does: an old medium installs it, and an installed Hale takes it, once in Hale
+Center and once by itself. **Only when all of this went well does the update reach anybody**: the name that computers follow moves to this
+very image, and the notes are written. All this takes about 35 minutes. Installed computers look every hour; the medium takes the newest
+system while installing, however old it is.
 
 * `release/versions.txt` says what the published Hale is made of. Commits without a tag reach nobody. An image carries the same list as
   `/usr/share/hale/versions.txt`; Hale Center shows from it what came new.
-* Every published version also keeps a name of its own in the registry, such as `hale:0.2.2`. Computers follow `hale:45`.
+* Since 0.2.2 every version has a name of its own in the registry, such as `hale:0.2.2`. Computers follow `hale:45`. A version that did not
+  pass has such a name too, until the next attempt takes its number.
 * Tags with something behind the number, such as `v1.2.3-test`, are ignored, and so is a tag that was moved. A published tag cannot be taken
   back: repair the fault and set a higher one. Whoever deletes a tag that was a mistake writes the right line into `versions.txt` as well.
-* What fails is tried once more. When it fails again nothing is published, and an issue says why; as long as it is open, the same versions
-  are not tried again. The next version that comes out closes it.
+* What fails is tried once more, the use as a person at once and on other machines, everything else from the beginning. When it fails again
+  nothing is published, and an issue says what did not work; as long as it is open, the same versions are not tried again. The next version
+  that comes out closes it.
 * Stopping a run by hand leaves such an issue too. That holds back the tag only until the next one comes in any repository, and then both go
   out. A tag that was a mistake has to be taken away: `git push --delete origin v1.2.3`, then stop the run.
 * After a week without a release Hale is built all the same, because every build brings what Fedora has repaired. What an issue holds back
   stays held back.
 * When a new Memo and Hale's changes to it (`memo-package`) do not fit each other, one of them waits, or both. Everything else goes on, and an
   issue names the change. A newer tag of either is tried again.
-* A person starts it by hand with *Run workflow*. The tag `test` reaches nobody; with it, `main` takes the main branches instead of the
-  tags, to see before tagging whether they go together.
+* A person starts it by hand with *Run workflow*. The tag `test` goes the whole way and reaches nobody; with it, `main` takes the main
+  branches instead of the tags, to see before tagging whether they go together.
 * The clock winds itself up. Should it stand still: `gh workflow run clock.yml -R Hale-Linux/image`. To hold everything back, disable
   that workflow; to go on, enable it and run it.
 * For a larger step than the last number, raise `VERSION` in `rootfs/usr/lib/os-release`.
 
 `tests/release.sh` tests the scripts in `release/`, without network. `try.yml` uses a finished medium as a person does, in virtual
-machines: it installs without internet and takes the update in Hale Center, installs with internet, and installs in English. It starts after
-every release with an old medium, and by hand with the address of any other; about ten minutes. The pictures are among the artifacts of the run.
+machines: it installs without internet and takes the update, in Hale Center and by itself, and it installs with internet. The release line
+calls it with an old medium; by hand it takes the address of any other, and then it also installs in English. It needs ten to fifteen
+minutes. The pictures are among the artifacts of the run.
 
 ## Licence
 
